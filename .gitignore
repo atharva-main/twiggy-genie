@@ -1,0 +1,50 @@
+# Rust
+/backend/target/
+**/*.rs.bk
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+*.egg-info/
+.coverage
+htmlcov/
+/tests/load/results/
+
+# Frontend / Node
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.next/
+/frontend/out/
+/frontend/coverage/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local databases
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Additionals
+AGENTS.md
+docs/
+dataset/

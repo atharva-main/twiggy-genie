@@ -1,0 +1,216 @@
+import { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  RefreshCw,
+} from 'lucide-react';
+import type { OrderPreview } from '../types';
+import { formatINR, VegIndicator } from './Badges';
+
+interface OrderPreviewPanelProps {
+  preview: OrderPreview;
+  placing: boolean;
+  refreshing: boolean;
+  compact?: boolean;
+  onBack: () => void;
+  onRefreshPreview: () => Promise<void>;
+  onConfirmPlace: (confirmationId: string, highValueConfirmed: boolean) => Promise<void>;
+}
+
+/**
+ * Reusable inline checkout step rendered directly inside `CartDrawer` and `LiveCartCard`,
+ * keeping the two-step `preview_order` -> `place_order` confirmation flow visible without a center modal.
+ */
+export function OrderPreviewPanel({
+  preview,
+  placing,
+  refreshing,
+  compact = false,
+  onBack,
+  onRefreshPreview,
+  onConfirmPlace,
+}: OrderPreviewPanelProps) {
+  const [highValueChecked, setHighValueChecked] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+
+  useEffect(() => {
+    setHighValueChecked(false);
+  }, [preview.confirmation_id]);
+
+  useEffect(() => {
+    function updateRemaining() {
+      const diffMs = new Date(preview.expires_at).getTime() - Date.now();
+      setSecondsLeft(Math.max(0, Math.floor(diffMs / 1000)));
+    }
+    updateRemaining();
+    const id = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(id);
+  }, [preview]);
+
+  const expired = secondsLeft <= 0;
+  const mins = Math.floor(secondsLeft / 60);
+  const secs = String(secondsLeft % 60).padStart(2, '0');
+  const canPlace =
+    !expired &&
+    !placing &&
+    (!preview.requires_high_value_reconfirm || highValueChecked);
+
+  const padX = compact ? 'px-5' : 'px-6';
+  const padY = compact ? 'py-4' : 'py-5';
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* Scrollable summary */}
+      <div className={`flex-1 space-y-3.5 overflow-y-auto ${padX} ${padY}`}>
+        {/* Back + expiry bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            disabled={placing}
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-royal hover:bg-lavender/15 disabled:opacity-50"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to cart
+          </button>
+
+          <span
+            className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${
+              expired
+                ? 'bg-rose-100 text-rose-900'
+                : secondsLeft <= 30
+                  ? 'bg-gold/40 text-plum'
+                  : 'bg-emerald-100 text-emerald-900'
+            }`}
+          >
+            {expired ? 'Preview expired' : `Expires ${mins}:${secs}`}
+          </span>
+        </div>
+
+        {/* Single-use confirmation ID badge */}
+        <div
+          title={preview.confirmation_id}
+          className="flex items-center justify-between gap-2 rounded-xl border border-lavender/40 bg-lavender/10 px-3 py-2 text-xs"
+        >
+          <span className="font-semibold text-royal">Confirmation ID</span>
+          <span className="truncate font-mono text-plum/80">
+            {compact ? `${preview.confirmation_id.slice(0, 13)}…` : preview.confirmation_id}
+          </span>
+        </div>
+
+        {/* Warnings */}
+        {preview.warnings.length > 0 && (
+          <div className="space-y-1.5 rounded-xl border border-gold bg-gold/20 px-3.5 py-2.5 text-xs font-medium text-plum">
+            {preview.warnings.map((w, i) => (
+              <div key={i} className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{w}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Delivery address & ETA */}
+        <div className="space-y-2 rounded-xl border border-plum/10 bg-cream/55 px-3.5 py-2.5 text-xs text-plum/85">
+          <div className="flex items-start gap-2">
+            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-royal" />
+            <span className="leading-snug">{preview.delivery_address}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Clock className="h-3.5 w-3.5 shrink-0 text-royal" />
+            <span>ETA: {preview.eta_minutes} min</span>
+          </div>
+        </div>
+
+        {/* Locked items */}
+        <ul className="divide-y divide-plum/10 rounded-xl border border-plum/10 bg-surface px-3.5">
+          {preview.items.map((item) => (
+            <li
+              key={item.dish_id}
+              className="flex items-center justify-between gap-2 py-2.5 text-xs sm:text-sm"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <VegIndicator type={item.veg_type} />
+                <span className="truncate font-medium text-plum">
+                  {item.quantity} × {item.dish_name}
+                </span>
+              </div>
+              <span className="shrink-0 font-semibold text-plum">
+                {formatINR(item.line_total_inr)}
+              </span>
+            </li>
+          ))}
+        </ul>
+
+        {/* Mandatory high-value > ₹2,000 re-confirmation */}
+        {preview.requires_high_value_reconfirm && (
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border-2 border-gold bg-gold/25 px-3.5 py-3 text-xs font-semibold leading-snug text-plum">
+            <input
+              type="checkbox"
+              checked={highValueChecked}
+              onChange={(e) => setHighValueChecked(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-plum/40 accent-royal"
+            />
+            <span>
+              Total is {formatINR(preview.total_inr)} (above ₹2,000). I confirm placing this
+              high-value order.
+            </span>
+          </label>
+        )}
+      </div>
+
+      {/* Sticky totals + primary action */}
+      <div className={`border-t border-plum/15 bg-cream/60 ${padX} ${padY}`}>
+        <div className="space-y-1.5 text-sm text-plum/80">
+          <div className="flex justify-between">
+            <span>Subtotal</span>
+            <span className="font-medium text-plum">{formatINR(preview.subtotal_inr)}</span>
+          </div>
+          <div className="flex justify-between">
+            <span>Delivery fee</span>
+            <span className="font-medium text-plum">
+              {preview.delivery_fee_inr === 0 ? 'Free' : formatINR(preview.delivery_fee_inr)}
+            </span>
+          </div>
+          {preview.tax_inr > 0 && (
+            <div className="flex justify-between">
+              <span>Tax</span>
+              <span className="font-medium text-plum">{formatINR(preview.tax_inr)}</span>
+            </div>
+          )}
+          <div className="flex items-center justify-between border-t border-plum/15 pt-2 text-base font-bold text-plum">
+            <span>Total payable</span>
+            <span>{formatINR(preview.total_inr)}</span>
+          </div>
+        </div>
+
+        <div className="mt-3.5">
+          {expired ? (
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => void onRefreshPreview()}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-cream shadow-sm transition hover:bg-plum disabled:opacity-60"
+            >
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+              {refreshing ? 'Refreshing preview...' : 'Refresh preview'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!canPlace}
+              onClick={() => void onConfirmPlace(preview.confirmation_id, highValueChecked)}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-cream shadow-md shadow-royal/20 transition hover:bg-plum disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              {placing ? 'Placing order...' : `Place Order (${formatINR(preview.total_inr)})`}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

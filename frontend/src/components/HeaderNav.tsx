@@ -1,0 +1,110 @@
+import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { MessageSquare, Package, Store } from 'lucide-react';
+import type { Tab } from '../router';
+
+interface HeaderNavProps {
+  activeTab: Tab;
+  orderCount: number;
+  onNavigate: (tab: Tab) => void;
+}
+
+const NAV_ITEMS: { id: Tab; href: string; label: string }[] = [
+  { id: 'browse', href: '/', label: 'Browse' },
+  { id: 'genie', href: '/genie', label: 'Genie' },
+  { id: 'orders', href: '/orders', label: 'Orders' },
+];
+
+export function HeaderNav({ activeTab, orderCount, onNavigate }: HeaderNavProps) {
+  const navRef = useRef<HTMLElement>(null);
+  const itemRefs = useRef<Record<Tab, HTMLAnchorElement | null>>({
+    browse: null,
+    genie: null,
+    orders: null,
+  });
+  const [pill, setPill] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+
+  const measure = useCallback(() => {
+    const el = itemRefs.current[activeTab];
+    if (!el) return;
+    setPill({
+      left: el.offsetLeft,
+      width: el.offsetWidth,
+      ready: true,
+    });
+  }, [activeTab]);
+
+  useLayoutEffect(() => {
+    measure();
+    const navEl = navRef.current;
+    if (!navEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(navEl);
+    return () => ro.disconnect();
+  }, [measure, orderCount]);
+
+  function handleClick(e: MouseEvent<HTMLAnchorElement>, tab: Tab) {
+    // Allow native browser behavior for new-tab / modifier clicks
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+      return;
+    }
+    e.preventDefault();
+    onNavigate(tab);
+  }
+
+  return (
+    <nav
+      ref={navRef}
+      aria-label="Primary navigation"
+      className="relative ml-2 inline-flex items-center gap-1 rounded-xl bg-white/10 p-1 text-sm font-semibold"
+    >
+      {/* Animated sliding active pill */}
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute bottom-1 top-1 rounded-lg bg-gold shadow-md shadow-plum/30 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          pill.ready ? 'opacity-100' : 'opacity-0'
+        }`}
+        style={{
+          transform: `translateX(${pill.left}px)`,
+          width: `${pill.width}px`,
+          left: 0,
+        }}
+      />
+
+      {NAV_ITEMS.map((item) => {
+        const active = activeTab === item.id;
+        return (
+          <a
+            key={item.id}
+            href={item.href}
+            ref={(node) => {
+              itemRefs.current[item.id] = node;
+            }}
+            onClick={(e) => handleClick(e, item.id)}
+            aria-current={active ? 'page' : undefined}
+            className={`relative z-10 inline-flex items-center gap-2 rounded-lg px-4 py-2 transition-colors duration-200 active:scale-[0.97] ${
+              active ? 'text-plum' : 'text-cream/85 hover:text-cream'
+            }`}
+          >
+            {item.id === 'browse' && <Store className="h-4 w-4" />}
+            {item.id === 'genie' && <MessageSquare className="h-4 w-4" />}
+            {item.id === 'orders' && <Package className="h-4 w-4" />}
+            <span>{item.label}</span>
+            {item.id === 'orders' && orderCount > 0 && (
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs transition-colors duration-200 ${
+                  active ? 'bg-plum text-cream' : 'bg-white/20 text-cream'
+                }`}
+              >
+                {orderCount}
+              </span>
+            )}
+          </a>
+        );
+      })}
+    </nav>
+  );
+}
