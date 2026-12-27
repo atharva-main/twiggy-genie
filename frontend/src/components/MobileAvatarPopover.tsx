@@ -24,7 +24,7 @@ function dietMeta(diet: Diet): { ring: string; dot: string; label: string } {
   }
 }
 
-function getInitials(name: string | undefined, email: string | null): string {
+export function getInitials(name: string | undefined, email: string | null): string {
   const source = (name || email || 'U').trim();
   const parts = source.split(/\s+/).filter(Boolean);
   if (parts.length >= 2) {

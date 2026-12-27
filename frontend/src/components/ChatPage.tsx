@@ -106,11 +106,6 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
-function isMobileSpeechEnv(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-}
-
 function speechErrorMessage(code: string): string {
   switch (code) {
     case 'not-allowed':
@@ -669,6 +664,7 @@ export function ChatPage({
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const isRecordingRef = useRef(false);
   const fatalVoiceErrorRef = useRef(false);
+  const langRetryPendingRef = useRef(false);
   const voiceLangRef = useRef<string>('en-IN');
   const restartTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -845,13 +841,14 @@ export function ChatPage({
       if (voiceLangRef.current) {
         recognition.lang = voiceLangRef.current;
       }
-      // Mobile Chrome duplicates/stalls with continuous=true; restart cleanly per utterance instead.
-      recognition.continuous = !isMobileSpeechEnv();
+      // Keep a single continuous session on both desktop and mobile so OS mic chimes
+      // only play once on start and once on stop (never looping on silence).
+      recognition.continuous = true;
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
 
       recognition.onresult = (event) => {
-        // Rebuild the current segment from index 0 to prevent Android Chrome duplicate chunks.
+        // Rebuild from index 0 and absorb cumulative prefix repeats emitted by Android Chrome.
         let segFinal = '';
         let segInterim = '';
         for (let i = 0; i < event.results.length; i++) {
@@ -859,7 +856,13 @@ export function ChatPage({
           const text = (result?.[0]?.transcript ?? '').trim();
           if (!text) continue;
           if (result.isFinal) {
-            segFinal = segFinal ? `${segFinal} ${text}` : text;
+            if (!segFinal) {
+              segFinal = text;
+            } else if (text.startsWith(segFinal)) {
+              segFinal = text;
+            } else {
+              segFinal = `${segFinal} ${text}`;
+            }
           } else {
             segInterim = segInterim ? `${segInterim} ${text}` : text;
           }
@@ -870,16 +873,18 @@ export function ChatPage({
       };
 
       recognition.onerror = (event) => {
-        // Benign silence/abort events should never end an active dictation session.
+        // Silence timeout and intentional aborts stop cleanly without showing an error or looping.
         if (event.error === 'no-speech' || event.error === 'aborted') {
           return;
         }
         // Retry once using the browser default language if en-IN isn't installed on this device.
         if (event.error === 'language-not-supported' && voiceLangRef.current === 'en-IN') {
           voiceLangRef.current = '';
+          langRetryPendingRef.current = true;
           return;
         }
         fatalVoiceErrorRef.current = true;
+        langRetryPendingRef.current = false;
         isRecordingRef.current = false;
         stopRecognitionInstance(true);
         setIsRecording(false);
@@ -887,7 +892,6 @@ export function ChatPage({
       };
 
       recognition.onend = () => {
-        // Fold this segment into committed transcript before restarting on mobile/silence pauses.
         const segText = [segmentFinalRef.current.trim(), interimTranscriptRef.current.trim()]
           .filter(Boolean)
           .join(' ');
@@ -899,12 +903,25 @@ export function ChatPage({
           interimTranscriptRef.current = '';
           syncLiveTranscriptToInput();
         }
-        if (!isRecordingRef.current || fatalVoiceErrorRef.current) return;
-        restartTimerRef.current = window.setTimeout(() => {
-          if (isRecordingRef.current && !fatalVoiceErrorRef.current) {
-            startRecognitionSegment();
-          }
-        }, 250);
+
+        // Only restart for the single one-time en-IN -> default-language fallback.
+        if (langRetryPendingRef.current && isRecordingRef.current && !fatalVoiceErrorRef.current) {
+          langRetryPendingRef.current = false;
+          restartTimerRef.current = window.setTimeout(() => {
+            if (isRecordingRef.current && !fatalVoiceErrorRef.current) {
+              startRecognitionSegment();
+            }
+          }, 150);
+          return;
+        }
+
+        // Never auto-restart after silence/end — stops cleanly with a single stop chime.
+        recognitionRef.current = null;
+        isRecordingRef.current = false;
+        committedTranscriptRef.current = '';
+        segmentFinalRef.current = '';
+        interimTranscriptRef.current = '';
+        setIsRecording(false);
       };
 
       recognitionRef.current = recognition;
@@ -919,6 +936,7 @@ export function ChatPage({
 
   function stopVoiceRecording(): string {
     const merged = buildMergedTranscript();
+    langRetryPendingRef.current = false;
     isRecordingRef.current = false;
     stopRecognitionInstance(false);
     committedTranscriptRef.current = '';
@@ -951,6 +969,7 @@ export function ChatPage({
     }
     setVoiceError(null);
     fatalVoiceErrorRef.current = false;
+    langRetryPendingRef.current = false;
     baseInputRef.current = input.trim();
     committedTranscriptRef.current = '';
     segmentFinalRef.current = '';

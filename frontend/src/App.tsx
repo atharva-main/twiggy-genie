@@ -41,7 +41,7 @@ import { FloatingScrollbar } from './components/FloatingScrollbar';
 import { HeaderNav } from './components/HeaderNav';
 import { LocationPopover } from './components/LocationPopover';
 import { LogoutPopover } from './components/LogoutPopover';
-import { MobileAvatarPopover } from './components/MobileAvatarPopover';
+import { getInitials, MobileAvatarPopover } from './components/MobileAvatarPopover';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { MobileCartBar } from './components/MobileCartBar';
 import { RestaurantsView } from './components/RestaurantsView';
@@ -1116,71 +1116,125 @@ export default function App() {
           />
         </div>
 
-        {/* Desktop header (>= 768px, unchanged) */}
-        <div className="mx-auto hidden max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-3.5 md:flex">
-          <div className="flex items-center gap-4">
-            <a
-              href="/"
-              onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                e.preventDefault();
-                navigate({ tab: 'browse', restaurantId: null });
-              }}
-              aria-label="Twiggy Genie home"
-              className="flex items-center gap-2.5"
-            >
-              <img
-                src="/brand/svg/mark-on-dark.svg"
-                alt=""
+        {/* Desktop header (>= 768px): progressive collapse before ever wrapping to a 2nd row */}
+        <div className="mx-auto hidden max-w-7xl flex-wrap items-center justify-between gap-2.5 px-4 py-3 md:flex lg:gap-4 lg:px-5 lg:py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5 lg:gap-4">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <a
+                href="/"
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  e.preventDefault();
+                  navigate({ tab: 'browse', restaurantId: null });
+                }}
+                tabIndex={-1}
                 aria-hidden="true"
-                width={36}
-                height={36}
-                className="h-9 w-9 shrink-0 object-contain"
-              />
-              <span className="text-xl font-bold leading-none tracking-tight">
-                <span className="text-cream">Twiggy</span>{' '}
-                <span className="text-gold">Genie</span>
-              </span>
-            </a>
+                className="shrink-0"
+              >
+                <img
+                  src="/brand/svg/mark-on-dark.svg"
+                  alt=""
+                  width={36}
+                  height={36}
+                  className="h-9 w-9 object-contain"
+                />
+              </a>
+
+              <div className="flex min-w-0 flex-col items-start">
+                <a
+                  href="/"
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    navigate({ tab: 'browse', restaurantId: null });
+                  }}
+                  aria-label="Twiggy Genie home"
+                  className="whitespace-nowrap text-xl font-bold leading-tight tracking-tight min-[910px]:leading-none"
+                >
+                  <span className="text-cream">Twiggy</span>{' '}
+                  <span className="text-gold">Genie</span>
+                </a>
+
+                {/* Stage 4 (768px–909px): stack compact location right under the brand name */}
+                <div className="min-[910px]:hidden">
+                  <LocationPopover
+                    user={user}
+                    align="left"
+                    compact
+                    onUpdated={(updated, preset) => {
+                      setUser(updated);
+                      setPreview(null);
+                      showSuccess(`Location set to ${preset.label}, ${preset.city}.`);
+                      void refreshCartAndOrders();
+                    }}
+                    onError={showError}
+                  />
+                </div>
+              </div>
+            </div>
 
             <HeaderNav activeTab={tab} orderCount={liveOrderCount} onNavigate={handleNavTab} />
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <LocationPopover
-              user={user}
-              onUpdated={(updated, preset) => {
-                setUser(updated);
-                setPreview(null);
-                showSuccess(`Location set to ${preset.label}, ${preset.city}.`);
-                void refreshCartAndOrders();
-              }}
-              onError={showError}
-            />
+          <div className="flex shrink-0 items-center gap-2 lg:gap-2.5">
+            {/* Full inline location (>= 910px) */}
+            <div className="hidden min-[910px]:block">
+              <LocationPopover
+                user={user}
+                onUpdated={(updated, preset) => {
+                  setUser(updated);
+                  setPreview(null);
+                  showSuccess(`Location set to ${preset.label}, ${preset.city}.`);
+                  void refreshCartAndOrders();
+                }}
+                onError={showError}
+              />
+            </div>
 
+            {/* Profile: full truncated name (>= 1220px) -> tight truncate (1140px+) -> initials (< 1140px) */}
             <button
               type="button"
               onClick={() => setProfileOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-sm font-semibold text-cream hover:bg-white/15"
+              title={user.name || 'Profile'}
+              aria-label={`Edit profile (${user.name || 'Profile'})`}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 py-2 text-sm font-semibold text-cream hover:bg-white/15 min-[1140px]:gap-2 min-[1140px]:px-3.5"
             >
-              <UserRound className="h-4 w-4 text-gold" />
-              <span className="hidden sm:inline">{user.name || 'Profile'}</span>
+              <UserRound className="h-4 w-4 shrink-0 text-gold" />
+              <span className="min-[1140px]:hidden">{getInitials(user.name, user.email)}</span>
+              <span className="hidden max-w-[72px] truncate min-[1140px]:inline min-[1220px]:max-w-[140px]">
+                {user.name || 'Profile'}
+              </span>
               <DietBadge diet={user.diet} />
             </button>
 
+            {/* Cart: full label + inline badge (>= 1020px) -> icon-only + top-right gold corner badge (< 1020px) */}
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              className={`inline-flex items-center gap-2 rounded-xl bg-royal px-4 py-2 text-sm font-semibold text-cream ring-1 ring-lavender/50 transition hover:bg-lavender hover:text-plum ${
+              title="Cart"
+              aria-label={
+                cartCount > 0
+                  ? `Open cart (${cartCount} item${cartCount === 1 ? '' : 's'})`
+                  : 'Open cart'
+              }
+              className={`relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-royal text-sm font-semibold text-cream ring-1 ring-lavender/50 transition hover:bg-lavender hover:text-plum min-[1020px]:h-auto min-[1020px]:w-auto min-[1020px]:gap-2 min-[1020px]:px-4 min-[1020px]:py-2 ${
                 isGeniePage ? 'lg:hidden' : ''
               }`}
             >
-              <ShoppingBag className="h-4 w-4" />
-              <span>Cart</span>
+              <ShoppingBag className="h-4 w-4 shrink-0" />
+              <span className="hidden min-[1020px]:inline">Cart</span>
               {cartCount > 0 && (
-                <span className="rounded-full bg-gold px-2 py-0.5 text-xs font-bold leading-none text-plum">
-                  {cartCount}
-                </span>
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="absolute -right-1.5 -top-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-gold px-1 text-[10px] font-bold leading-none text-plum ring-2 ring-plum min-[1020px]:hidden"
+                  >
+                    {cartCount}
+                  </span>
+                  <span className="hidden rounded-full bg-gold px-2 py-0.5 text-xs font-bold leading-none text-plum min-[1020px]:inline">
+                    {cartCount}
+                  </span>
+                </>
               )}
             </button>
 

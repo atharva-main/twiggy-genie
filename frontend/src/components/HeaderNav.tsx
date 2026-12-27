@@ -60,7 +60,7 @@ export function HeaderNav({ activeTab, orderCount, onNavigate }: HeaderNavProps)
     <nav
       ref={navRef}
       aria-label="Primary navigation"
-      className="relative ml-2 inline-flex items-center gap-1 rounded-xl bg-white/10 p-1 text-sm font-semibold"
+      className="relative inline-flex shrink-0 items-center gap-0.5 rounded-xl bg-white/10 p-1 text-sm font-semibold lg:ml-2 lg:gap-1"
     >
       {/* Animated sliding active pill */}
       <span
@@ -86,7 +86,7 @@ export function HeaderNav({ activeTab, orderCount, onNavigate }: HeaderNavProps)
             }}
             onClick={(e) => handleClick(e, item.id)}
             aria-current={active ? 'page' : undefined}
-            className={`relative z-10 inline-flex items-center gap-2 rounded-lg px-4 py-2 transition-colors duration-200 active:scale-[0.97] ${
+            className={`relative z-10 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 transition-colors duration-200 active:scale-[0.97] lg:gap-2 lg:px-4 ${
               active ? 'text-plum' : 'text-cream/85 hover:text-cream'
             }`}
           >
