@@ -196,10 +196,10 @@ export function RestaurantsView({
           </button>
         </div>
 
-        {/* Full desktop hero (unchanged >= 768px) */}
+        {/* Full desktop hero (>= 768px): wraps text beside cards, drops cards below at < 900px */}
         <div className="hidden px-6 py-7 sm:px-8 sm:py-8 md:block">
-          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-            <div className="space-y-2">
+          <div className="flex flex-col justify-between gap-6 min-[900px]:flex-row min-[900px]:items-center">
+            <div className="min-w-0 flex-1 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="inline-flex items-center gap-2 rounded-full bg-gold/20 px-3 py-1 text-xs font-semibold text-gold">
                   <Sparkles className="h-3.5 w-3.5" />
@@ -261,10 +261,10 @@ export function RestaurantsView({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:flex sm:gap-4">
+            <div className="flex shrink-0 flex-wrap gap-3 sm:gap-4">
               <div className="rounded-2xl border border-white/15 bg-white/10 px-5 py-3.5 text-center">
                 <div className="text-2xl font-bold text-gold">{highlights.openCount}</div>
-                <div className="text-xs text-cream/75">Open now</div>
+                <div className="whitespace-nowrap text-xs text-cream/75">Open now</div>
               </div>
               {highlights.fastest?.eta_minutes !== null && highlights.fastest && (
                 <button
@@ -272,8 +272,8 @@ export function RestaurantsView({
                   onClick={() => onSelectRestaurant(highlights.fastest!)}
                   className="rounded-2xl border border-white/15 bg-white/10 px-5 py-3.5 text-left transition hover:border-gold hover:bg-white/15"
                 >
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-gold">
-                    <Zap className="h-3.5 w-3.5" />
+                  <div className="flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-gold">
+                    <Zap className="h-3.5 w-3.5 shrink-0" />
                     Fastest delivery
                   </div>
                   <div className="mt-0.5 text-lg font-bold leading-snug">
