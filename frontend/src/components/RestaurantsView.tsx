@@ -146,6 +146,7 @@ export function RestaurantsView({
 
   return (
     <div className="flex flex-col gap-3 md:gap-8">
+      <h1 className="sr-only md:hidden">Discover safe meals near you</h1>
       {/* Welcome / Safety Highlights Banner (desktop full, mobile compact below search) */}
       <section className="order-2 overflow-hidden rounded-2xl bg-plum text-cream shadow-lg shadow-plum/15 md:order-1 md:rounded-3xl">
         {/* Compact mobile hero */}
@@ -299,7 +300,7 @@ export function RestaurantsView({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search restaurants or cuisines..."
               aria-label="Search restaurants"
-              className="min-h-[38px] w-full rounded-xl border border-plum/20 bg-cream/40 py-1.5 pl-9 pr-3 text-sm text-plum placeholder:text-plum/45 focus:border-royal focus:bg-surface md:min-h-0 md:py-2.5 md:pl-11 md:pr-4 md:text-base"
+              className="min-h-[38px] w-full rounded-xl border border-plum/20 bg-cream/40 py-1.5 pl-9 pr-3 text-sm text-plum placeholder:text-plum/55 focus:border-royal focus:bg-surface md:min-h-0 md:py-2.5 md:pl-11 md:pr-4 md:text-base"
             />
           </div>
 

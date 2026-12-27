@@ -1110,6 +1110,8 @@ export function ChatPage({
               <img
                 src="/brand/svg/mark-on-dark.svg"
                 alt="Twiggy Genie"
+                width={200}
+                height={200}
                 className="h-full w-full object-contain"
               />
             </div>
@@ -1177,6 +1179,8 @@ export function ChatPage({
                       src="/brand/svg/mark-on-light.svg"
                       alt=""
                       aria-hidden="true"
+                      width={22}
+                      height={22}
                       className="block h-5 w-5 shrink-0 -translate-y-[1px] object-contain md:h-[22px] md:w-[22px]"
                     />
                     <span className="text-sm font-bold leading-none text-plum md:text-[15px]">

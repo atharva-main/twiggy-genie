@@ -77,12 +77,15 @@ export function AuthView({ onAuthenticated, sessionMessage }: AuthViewProps) {
         {/* Header */}
         <div className="bg-plum px-7 py-7 text-cream">
           <div className="flex flex-col items-start gap-2">
+            <h1 className="sr-only">Twiggy Genie — Food Delivery</h1>
             <img
               src="/brand/svg/logo-horizontal-on-dark.svg"
               alt="Twiggy Genie"
+              width={617}
+              height={152}
               className="h-11 w-auto"
             />
-            <p className="text-sm text-cream/75">
+            <p className="text-sm text-cream/80">
               Safe, rule-enforced food delivery
             </p>
           </div>
@@ -157,7 +160,7 @@ export function AuthView({ onAuthenticated, sessionMessage }: AuthViewProps) {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full rounded-xl border border-plum/20 bg-cream/40 px-4 py-2.5 text-base text-plum placeholder:text-plum/40 focus:border-royal focus:bg-surface"
+                  className="w-full rounded-xl border border-plum/20 bg-cream/40 px-4 py-2.5 text-base text-plum placeholder:text-plum/55 focus:border-royal focus:bg-surface"
                 />
               </div>
 
@@ -176,7 +179,7 @@ export function AuthView({ onAuthenticated, sessionMessage }: AuthViewProps) {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
-                  className="w-full rounded-xl border border-plum/20 bg-cream/40 px-4 py-2.5 text-base text-plum placeholder:text-plum/40 focus:border-royal focus:bg-surface"
+                  className="w-full rounded-xl border border-plum/20 bg-cream/40 px-4 py-2.5 text-base text-plum placeholder:text-plum/55 focus:border-royal focus:bg-surface"
                 />
               </div>
             </>
@@ -194,7 +197,7 @@ export function AuthView({ onAuthenticated, sessionMessage }: AuthViewProps) {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Your name"
-                  className="w-full rounded-xl border border-plum/20 bg-cream/40 px-4 py-2.5 text-sm text-plum placeholder:text-plum/40 focus:border-royal focus:bg-surface"
+                  className="w-full rounded-xl border border-plum/20 bg-cream/40 px-4 py-2.5 text-sm text-plum placeholder:text-plum/55 focus:border-royal focus:bg-surface"
                 />
               </div>
               <div>
@@ -210,7 +213,7 @@ export function AuthView({ onAuthenticated, sessionMessage }: AuthViewProps) {
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   placeholder="12 MG Road"
-                  className="w-full rounded-xl border border-plum/20 bg-cream/40 px-4 py-2.5 text-sm text-plum placeholder:text-plum/40 focus:border-royal focus:bg-surface"
+                  className="w-full rounded-xl border border-plum/20 bg-cream/40 px-4 py-2.5 text-sm text-plum placeholder:text-plum/55 focus:border-royal focus:bg-surface"
                 />
               </div>
             </div>
@@ -250,7 +253,7 @@ export function AuthView({ onAuthenticated, sessionMessage }: AuthViewProps) {
                     value={budget}
                     onChange={(e) => setBudget(e.target.value)}
                     placeholder="Optional"
-                    className="w-full rounded-xl border border-plum/20 bg-cream/40 px-4 py-2.5 text-sm text-plum placeholder:text-plum/40 focus:border-royal focus:bg-surface"
+                    className="w-full rounded-xl border border-plum/20 bg-cream/40 px-4 py-2.5 text-sm text-plum placeholder:text-plum/55 focus:border-royal focus:bg-surface"
                   />
                 </div>
               </div>

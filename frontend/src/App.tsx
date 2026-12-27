@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -37,20 +37,41 @@ import type {
 } from './types';
 import { AuthView } from './components/AuthView';
 import { DietBadge, formatAllergen, formatINR } from './components/Badges';
-import { CartDrawer } from './components/CartDrawer';
-import { ChatPage } from './components/ChatPage';
 import { FloatingScrollbar } from './components/FloatingScrollbar';
 import { HeaderNav } from './components/HeaderNav';
-import { LiveCartCard } from './components/LiveCartCard';
 import { LocationPopover } from './components/LocationPopover';
 import { LogoutPopover } from './components/LogoutPopover';
-import { MenuView } from './components/MenuView';
 import { MobileAvatarPopover } from './components/MobileAvatarPopover';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { MobileCartBar } from './components/MobileCartBar';
-import { OrdersView } from './components/OrdersView';
-import { ProfileModal } from './components/ProfileModal';
 import { RestaurantsView } from './components/RestaurantsView';
+
+const CartDrawer = lazy(() =>
+  import('./components/CartDrawer').then((m) => ({ default: m.CartDrawer })),
+);
+const ChatPage = lazy(() =>
+  import('./components/ChatPage').then((m) => ({ default: m.ChatPage })),
+);
+const LiveCartCard = lazy(() =>
+  import('./components/LiveCartCard').then((m) => ({ default: m.LiveCartCard })),
+);
+const MenuView = lazy(() =>
+  import('./components/MenuView').then((m) => ({ default: m.MenuView })),
+);
+const OrdersView = lazy(() =>
+  import('./components/OrdersView').then((m) => ({ default: m.OrdersView })),
+);
+const ProfileModal = lazy(() =>
+  import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal })),
+);
+
+function ViewFallback() {
+  return (
+    <div className="flex min-h-[220px] items-center justify-center rounded-2xl border border-plum/10 bg-surface/80 p-8 text-sm font-medium text-plum/65">
+      Loading…
+    </div>
+  );
+}
 
 const TERMINAL_ORDER_STATUSES = new Set(['DELIVERED', 'CANCELLED']);
 const CART_TOOLS = new Set([
@@ -192,6 +213,7 @@ export default function App() {
   // Cart & Orders
   const [cart, setCart] = useState<CartView | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  const [cartMounted, setCartMounted] = useState(false);
   const [cartBusy, setCartBusy] = useState(false);
   const [cartPulse, setCartPulse] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -205,6 +227,7 @@ export default function App() {
   const [previewing, setPreviewing] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileMounted, setProfileMounted] = useState(false);
 
   // Genie Chat state
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
@@ -366,6 +389,14 @@ export default function App() {
       vv?.removeEventListener('scroll', scheduleSync);
     };
   }, []);
+
+  useEffect(() => {
+    if (cartOpen) setCartMounted(true);
+  }, [cartOpen]);
+
+  useEffect(() => {
+    if (profileOpen) setProfileMounted(true);
+  }, [profileOpen]);
 
   useEffect(() => {
     window.scrollTo({ top: 0 });
@@ -990,6 +1021,8 @@ export default function App() {
         <img
           src="/brand/svg/mark-on-light.svg"
           alt="Twiggy Genie"
+          width={56}
+          height={56}
           className="h-14 w-14 animate-pulse"
         />
         <span className="text-base font-semibold">Loading Twiggy Genie…</span>
@@ -1040,6 +1073,8 @@ export default function App() {
               <img
                 src="/brand/svg/mark-on-dark.svg"
                 alt=""
+                width={36}
+                height={36}
                 className="h-9 w-9 object-contain"
               />
             </a>
@@ -1098,6 +1133,8 @@ export default function App() {
                 src="/brand/svg/mark-on-dark.svg"
                 alt=""
                 aria-hidden="true"
+                width={36}
+                height={36}
                 className="h-9 w-9 shrink-0 object-contain"
               />
               <span className="text-xl font-bold leading-none tracking-tight">
@@ -1203,15 +1240,17 @@ export default function App() {
       >
         {tab === 'browse' ? (
           selectedRestaurantId ? (
-            <MenuView
-              restaurantId={selectedRestaurantId}
-              user={user}
-              cart={cart}
-              onBack={() => navigate({ tab: 'browse', restaurantId: null })}
-              onAddItem={handleAddItem}
-              onUpdateItem={handleUpdateItem}
-              onError={showError}
-            />
+            <Suspense fallback={<ViewFallback />}>
+              <MenuView
+                restaurantId={selectedRestaurantId}
+                user={user}
+                cart={cart}
+                onBack={() => navigate({ tab: 'browse', restaurantId: null })}
+                onAddItem={handleAddItem}
+                onUpdateItem={handleUpdateItem}
+                onError={showError}
+              />
+            </Suspense>
           ) : (
             <RestaurantsView
               user={user}
@@ -1224,58 +1263,64 @@ export default function App() {
         ) : tab === 'genie' ? (
           <div className="flex min-h-0 flex-1 flex-col gap-5 lg:flex-row">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col md:min-h-[360px] lg:min-h-0">
-              <ChatPage
-                user={user}
-                favorites={favorites}
-                conversations={conversations}
-                activeConversationId={loadedConversationId}
-                activeTitle={activeTitle}
-                historyLoading={historyLoading}
-                turns={turns}
-                streaming={streaming}
-                onSelectConversation={handleSelectConversation}
-                onNewChat={handleNewChat}
-                onRenameConversation={handleRenameConversation}
-                onDeleteConversation={handleDeleteConversation}
-                onSendMessage={handleSendMessage}
-                onStopStreaming={handleStopStreaming}
-              />
+              <Suspense fallback={<ViewFallback />}>
+                <ChatPage
+                  user={user}
+                  favorites={favorites}
+                  conversations={conversations}
+                  activeConversationId={loadedConversationId}
+                  activeTitle={activeTitle}
+                  historyLoading={historyLoading}
+                  turns={turns}
+                  streaming={streaming}
+                  onSelectConversation={handleSelectConversation}
+                  onNewChat={handleNewChat}
+                  onRenameConversation={handleRenameConversation}
+                  onDeleteConversation={handleDeleteConversation}
+                  onSendMessage={handleSendMessage}
+                  onStopStreaming={handleStopStreaming}
+                />
+              </Suspense>
             </div>
 
             <aside className="hidden w-full shrink-0 md:block lg:h-full lg:w-[30%] lg:min-w-[300px] lg:max-w-[360px]">
-              <LiveCartCard
-                cart={cart}
-                preview={preview}
-                busy={cartBusy}
-                previewing={previewing}
-                placing={placing}
-                highlightPulse={cartPulse}
-                activeOrder={activeOrder}
-                liveConnected={liveConnected}
-                onUpdateItem={handleUpdateItem}
-                onRemoveItem={handleRemoveItem}
-                onClearCart={handleClearCart}
-                onPreviewOrder={handlePreviewOrder}
-                onBackFromPreview={() => setPreview(null)}
-                onConfirmPlace={handlePlaceOrder}
-                onOpenRestaurant={(id) => navigate({ tab: 'browse', restaurantId: id })}
-                onOpenOrder={(id) => navigate({ tab: 'orders', orderId: id })}
-                onRefreshOrders={refreshOrders}
-              />
+              <Suspense fallback={<ViewFallback />}>
+                <LiveCartCard
+                  cart={cart}
+                  preview={preview}
+                  busy={cartBusy}
+                  previewing={previewing}
+                  placing={placing}
+                  highlightPulse={cartPulse}
+                  activeOrder={activeOrder}
+                  liveConnected={liveConnected}
+                  onUpdateItem={handleUpdateItem}
+                  onRemoveItem={handleRemoveItem}
+                  onClearCart={handleClearCart}
+                  onPreviewOrder={handlePreviewOrder}
+                  onBackFromPreview={() => setPreview(null)}
+                  onConfirmPlace={handlePlaceOrder}
+                  onOpenRestaurant={(id) => navigate({ tab: 'browse', restaurantId: id })}
+                  onOpenOrder={(id) => navigate({ tab: 'orders', orderId: id })}
+                  onRefreshOrders={refreshOrders}
+                />
+              </Suspense>
             </aside>
           </div>
         ) : (
-          <OrdersView
-            orders={orders}
-            selectedOrderId={selectedOrderId}
-            loading={ordersLoading}
-            liveConnected={liveConnected}
-            onSelectOrder={(orderId) => navigate({ tab: 'orders', orderId })}
-            onRefresh={refreshOrders}
-            onOrderUpdated={handleOrderUpdated}
-            onError={showError}
-            onSuccess={showSuccess}
-          />
+          <Suspense fallback={<ViewFallback />}>
+            <OrdersView
+              orders={orders}
+              selectedOrderId={selectedOrderId}
+              loading={ordersLoading}
+              liveConnected={liveConnected}
+              onSelectOrder={(orderId) => navigate({ tab: 'orders', orderId })}
+              onRefresh={refreshOrders}
+              onOrderUpdated={handleOrderUpdated}
+              onError={showError}
+              onSuccess={showSuccess}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -1295,36 +1340,44 @@ export default function App() {
         />
       </div>
 
-      <CartDrawer
-        open={cartOpen}
-        cart={cart}
-        preview={preview}
-        busy={cartBusy}
-        previewing={previewing}
-        placing={placing}
-        onClose={() => {
-          setCartOpen(false);
-          setPreview(null);
-        }}
-        onUpdateItem={handleUpdateItem}
-        onRemoveItem={handleRemoveItem}
-        onClearCart={handleClearCart}
-        onPreviewOrder={handlePreviewOrder}
-        onBackFromPreview={() => setPreview(null)}
-        onConfirmPlace={handlePlaceOrder}
-        onOpenRestaurant={(id) => navigate({ tab: 'browse', restaurantId: id })}
-      />
+      {cartMounted && (
+        <Suspense fallback={null}>
+          <CartDrawer
+            open={cartOpen}
+            cart={cart}
+            preview={preview}
+            busy={cartBusy}
+            previewing={previewing}
+            placing={placing}
+            onClose={() => {
+              setCartOpen(false);
+              setPreview(null);
+            }}
+            onUpdateItem={handleUpdateItem}
+            onRemoveItem={handleRemoveItem}
+            onClearCart={handleClearCart}
+            onPreviewOrder={handlePreviewOrder}
+            onBackFromPreview={() => setPreview(null)}
+            onConfirmPlace={handlePlaceOrder}
+            onOpenRestaurant={(id) => navigate({ tab: 'browse', restaurantId: id })}
+          />
+        </Suspense>
+      )}
 
-      <ProfileModal
-        open={profileOpen}
-        user={user}
-        onClose={() => setProfileOpen(false)}
-        onSaved={(updated) => {
-          setUser(updated);
-          showSuccess('Profile updated.');
-          void refreshCartAndOrders();
-        }}
-      />
+      {profileMounted && (
+        <Suspense fallback={null}>
+          <ProfileModal
+            open={profileOpen}
+            user={user}
+            onClose={() => setProfileOpen(false)}
+            onSaved={(updated) => {
+              setUser(updated);
+              showSuccess('Profile updated.');
+              void refreshCartAndOrders();
+            }}
+          />
+        </Suspense>
+      )}
 
       {toast && (
         <div
