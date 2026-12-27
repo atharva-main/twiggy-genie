@@ -1,24 +1,21 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   Circle,
   Clock,
+  Copy,
   Loader2,
   MessageSquarePlus,
   Mic,
-  MicOff,
   RotateCcw,
   Send,
-  Sparkles,
   Square,
   Volume2,
-  VolumeX,
   WifiOff,
-  Wrench,
+  X,
   XCircle,
 } from 'lucide-react';
 import { isBrowserOffline, type UiError } from '../errors';
@@ -33,6 +30,7 @@ import type {
 } from '../types';
 import { formatAllergen } from './Badges';
 import { ChatHistoryPopover } from './ChatHistoryPopover';
+import { ToolCallTrace } from './ToolCallTrace';
 
 interface ChatPageProps {
   user: User;
@@ -58,22 +56,46 @@ const SAMPLE_PROMPTS = [
   'Preview my order',
 ];
 
+interface BrowserSpeechRecognitionAlternative {
+  transcript: string;
+}
+
+interface BrowserSpeechRecognitionResult {
+  isFinal: boolean;
+  0: BrowserSpeechRecognitionAlternative;
+}
+
 interface BrowserSpeechRecognitionEvent {
-  results: ArrayLike<{ 0: { transcript: string } }>;
+  resultIndex: number;
+  results: ArrayLike<BrowserSpeechRecognitionResult>;
+}
+
+interface BrowserSpeechRecognitionErrorEvent {
+  error: string;
 }
 
 interface BrowserSpeechRecognition {
   lang: string;
+  continuous: boolean;
   interimResults: boolean;
   maxAlternatives: number;
   start: () => void;
   stop: () => void;
+  abort: () => void;
   onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event: BrowserSpeechRecognitionErrorEvent) => void) | null;
   onend: (() => void) | null;
 }
 
 type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
+
+const VOICE_BARS: { height: string; delay: string; duration: string }[] = [
+  { height: '10px', delay: '0ms', duration: '660ms' },
+  { height: '14px', delay: '140ms', duration: '740ms' },
+  { height: '11px', delay: '280ms', duration: '620ms' },
+  { height: '13px', delay: '90ms', duration: '700ms' },
+  { height: '9px', delay: '220ms', duration: '640ms' },
+];
 
 function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   if (typeof window === 'undefined') return null;
@@ -82,6 +104,27 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
     webkitSpeechRecognition?: SpeechRecognitionCtor;
   };
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
+function isMobileSpeechEnv(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
+
+function speechErrorMessage(code: string): string {
+  switch (code) {
+    case 'not-allowed':
+    case 'service-not-allowed':
+      return 'Microphone permission blocked. Allow mic access in your browser settings and try again.';
+    case 'audio-capture':
+      return 'No microphone available. Check that another app is not using it.';
+    case 'network':
+      return 'Voice recognition failed due to a network error. Check your connection and try again.';
+    case 'language-not-supported':
+      return 'Your browser does not support voice input for this language.';
+    default:
+      return 'Voice input could not start. Please try again or type your message.';
+  }
 }
 
 function stripMarkdownForSpeech(raw: string): string {
@@ -116,21 +159,61 @@ function PlanStatusIcon({
  * Lightweight safe renderer for Genie's own reply text: handles `**bold**` and
  * simple `* ` / `- ` bullet lines using pure React nodes (zero raw HTML).
  */
-function renderInlineBold(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+function renderWords(segment: string, animate: boolean, keyPrefix: string) {
+  if (!animate) return segment;
+  const tokens = segment.split(/(\s+)/);
+  return tokens.map((token, idx) => {
+    if (!token) return null;
+    if (/^\s+$/.test(token)) return token;
+    return (
+      <span key={`${keyPrefix}-${idx}`} className="animate-word-in">
+        {token}
+      </span>
+    );
+  });
+}
+
+function headerDietChipClass(diet: User['diet']): string {
+  switch (diet) {
+    case 'veg':
+      return 'border-emerald-300/30 bg-emerald-400/15 text-emerald-200';
+    case 'jain':
+      return 'border-gold/40 bg-gold/20 text-gold';
+    case 'eggetarian':
+      return 'border-amber-300/30 bg-amber-400/15 text-amber-200';
+    case 'nonveg':
+      return 'border-rose-300/30 bg-rose-400/15 text-rose-200';
+  }
+}
+
+function renderInlineBold(text: string, animate: boolean, lineIdx: number) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
         <strong key={idx} className="font-bold text-plum">
-          {part.slice(2, -2)}
+          {renderWords(part.slice(2, -2), animate, `l${lineIdx}-b${idx}`)}
         </strong>
       );
     }
-    return <span key={idx}>{part}</span>;
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-lavender/12 px-1.5 py-0.5 font-mono text-[0.85em] text-royal"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <span key={idx}>{renderWords(part, animate, `l${lineIdx}-p${idx}`)}</span>;
   });
 }
 
-function FormattedReply({ text }: { text: string }) {
+function FormattedReply({ text, isStreaming }: { text: string; isStreaming: boolean }) {
+  // Capture streaming state on mount so live words animate once and never replay on reload or finish.
+  const animateRef = useRef(isStreaming);
+  const shouldAnimate = animateRef.current;
   const lines = text.split('\n');
   return (
     <div className="space-y-1.5 leading-relaxed text-plum/90">
@@ -142,121 +225,328 @@ function FormattedReply({ text }: { text: string }) {
           return (
             <div key={idx} className="flex items-start gap-2 pl-1">
               <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-royal" />
-              <span>{renderInlineBold(bulletMatch[1])}</span>
+              <span>{renderInlineBold(bulletMatch[1], shouldAnimate, idx)}</span>
             </div>
           );
         }
-        return <p key={idx}>{renderInlineBold(line)}</p>;
+        return <p key={idx}>{renderInlineBold(line, shouldAnimate, idx)}</p>;
       })}
     </div>
   );
 }
 
-function InlinePlanBar({ plan, isStreaming }: { plan: AgentPlan; isStreaming: boolean }) {
-  return (
-    <div className="mb-3 rounded-xl border border-gold/70 bg-gold/15 px-3.5 py-2.5">
-      <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-plum/75">
-        <Sparkles className="h-3.5 w-3.5 text-royal" />
-        <span className="truncate">{plan.goal}</span>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {plan.steps.map((step) => (
-          <span
-            key={step.id}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
-              step.status === 'done'
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                : step.status === 'in_progress'
-                  ? 'border-royal/40 bg-surface text-royal'
-                  : step.status === 'failed'
-                    ? 'border-rose-300 bg-rose-50 text-rose-900'
-                    : 'border-plum/15 bg-surface/70 text-plum/65'
-            }`}
-          >
-            <PlanStatusIcon status={step.status} isStreaming={isStreaming} />
-            <span>{step.title}</span>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
+const STEP_MIN_DWELL_MS = 420;
+const STEP_STAGGER_MS = 220;
+
+interface TimelineStep {
+  id: string;
+  title: string;
+  status: PlanStepStatus;
+  activeLabel: string;
+  errorLabel: string;
+  total: number;
+  doneCount: number;
+  failedCount: number;
+  pendingCount: number;
 }
 
-function InlineToolTrace({ tools }: { tools: ToolTraceEntry[] }) {
-  const [open, setOpen] = useState(false);
-  const errorCount = tools.filter((t) => t.status === 'error').length;
-  const pendingCount = tools.filter((t) => t.status === 'pending').length;
+function describeToolCall(name: string): { title: string; activeLabel: string; errorLabel: string } {
+  switch (name) {
+    case 'update_plan':
+      return { title: 'Updating plan', activeLabel: 'Planning…', errorLabel: 'Failed' };
+    case 'search_restaurants':
+      return { title: 'Finding restaurants', activeLabel: 'Searching…', errorLabel: 'Failed' };
+    case 'search_dishes':
+      return { title: 'Searching safe dishes', activeLabel: 'Searching…', errorLabel: 'Failed' };
+    case 'get_restaurant':
+      return { title: 'Checking restaurant', activeLabel: 'Analyzing…', errorLabel: 'Failed' };
+    case 'get_menu':
+      return { title: 'Reading menu', activeLabel: 'Analyzing…', errorLabel: 'Failed' };
+    case 'get_profile':
+      return { title: 'Checking diet & allergens', activeLabel: 'Analyzing…', errorLabel: 'Failed' };
+    case 'get_favorites':
+      return { title: 'Checking your usuals', activeLabel: 'Analyzing…', errorLabel: 'Failed' };
+    case 'view_cart':
+      return { title: 'Checking cart', activeLabel: 'Analyzing…', errorLabel: 'Failed' };
+    case 'add_to_cart':
+      return { title: 'Adding to cart', activeLabel: 'Updating…', errorLabel: 'Blocked' };
+    case 'update_cart_item':
+      return { title: 'Updating cart item', activeLabel: 'Updating…', errorLabel: 'Blocked' };
+    case 'remove_from_cart':
+      return { title: 'Removing item', activeLabel: 'Updating…', errorLabel: 'Failed' };
+    case 'clear_cart':
+      return { title: 'Clearing cart', activeLabel: 'Updating…', errorLabel: 'Failed' };
+    case 'preview_order':
+      return { title: 'Preparing order preview', activeLabel: 'Preparing…', errorLabel: 'Blocked' };
+    case 'place_order':
+      return { title: 'Placing order', activeLabel: 'Preparing…', errorLabel: 'Blocked' };
+    case 'track_order':
+    case 'list_orders':
+      return { title: 'Checking order status', activeLabel: 'Analyzing…', errorLabel: 'Failed' };
+    case 'cancel_order':
+      return { title: 'Cancelling order', activeLabel: 'Updating…', errorLabel: 'Blocked' };
+    default:
+      return {
+        title: name.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        activeLabel: 'Analyzing…',
+        errorLabel: 'Failed',
+      };
+  }
+}
+
+function activeVerbForPlanTitle(title: string): string {
+  const lower = title.toLowerCase();
+  if (lower.includes('search') || lower.includes('find') || lower.includes('look')) return 'Searching…';
+  if (lower.includes('add') || lower.includes('update') || lower.includes('cart') || lower.includes('remove')) return 'Updating…';
+  if (lower.includes('preview') || lower.includes('order') || lower.includes('confirm')) return 'Preparing…';
+  return 'Analyzing…';
+}
+
+function groupToolCalls(tools: ToolTraceEntry[]): TimelineStep[] {
+  const groups: TimelineStep[] = [];
+  for (const t of tools) {
+    const prev = groups[groups.length - 1];
+    const meta = describeToolCall(t.name);
+    const incDone = t.status === 'ok' ? 1 : 0;
+    const incFailed = t.status === 'error' ? 1 : 0;
+    const incPending = t.status === 'pending' ? 1 : 0;
+
+    if (prev && prev.title === meta.title) {
+      prev.total += 1;
+      prev.doneCount += incDone;
+      prev.failedCount += incFailed;
+      prev.pendingCount += incPending;
+      prev.status =
+        prev.pendingCount > 0
+          ? 'in_progress'
+          : prev.doneCount > 0
+            ? 'done'
+            : 'failed';
+    } else {
+      groups.push({
+        id: `group:${t.id}`,
+        title: meta.title,
+        activeLabel: meta.activeLabel,
+        errorLabel: meta.errorLabel,
+        total: 1,
+        doneCount: incDone,
+        failedCount: incFailed,
+        pendingCount: incPending,
+        status:
+          incPending > 0 ? 'in_progress' : incFailed > 0 ? 'failed' : 'done',
+      });
+    }
+  }
+  return groups;
+}
+
+function statusLabelForStep(step: TimelineStep, isStreaming: boolean): string {
+  if (step.status === 'in_progress') {
+    if (!isStreaming) return 'Done';
+    const finished = step.doneCount + step.failedCount;
+    return step.total > 1 ? `${step.activeLabel} ${finished}/${step.total}` : step.activeLabel;
+  }
+  if (step.status === 'done') {
+    if (step.failedCount > 0) {
+      return `${step.doneCount} ok · ${step.failedCount} failed`;
+    }
+    return 'Done';
+  }
+  if (step.status === 'failed') {
+    return step.total > 1 ? `${step.failedCount} ${step.errorLabel.toLowerCase()}` : step.errorLabel;
+  }
+  if (step.status === 'skipped') return 'Skipped';
+  return 'Queued';
+}
+
+function TaskTimeline({
+  plan,
+  tools,
+  isStreaming,
+}: {
+  plan?: AgentPlan | null;
+  tools: ToolTraceEntry[];
+  isStreaming: boolean;
+}) {
+  // Capture streaming state on mount so live steps settle smoothly while history renders instantly.
+  const liveTurnRef = useRef(isStreaming);
+  const isLiveTurn = liveTurnRef.current;
+
+  const rawSteps: TimelineStep[] =
+    tools.length > 0
+      ? groupToolCalls(tools)
+      : (plan?.steps ?? []).map((s) => ({
+          id: `plan:${s.id}`,
+          title: s.title,
+          status: s.status,
+          activeLabel: activeVerbForPlanTitle(s.title),
+          errorLabel: 'Failed',
+          total: 1,
+          doneCount: s.status === 'done' ? 1 : 0,
+          failedCount: s.status === 'failed' ? 1 : 0,
+          pendingCount: s.status === 'in_progress' ? 1 : 0,
+        }));
+
+  const [settledCounts, setSettledCounts] = useState<Record<string, number>>(() => {
+    if (isLiveTurn) return {};
+    const initial: Record<string, number> = {};
+    for (const step of rawSteps) {
+      if (step.status === 'done' || step.status === 'failed' || step.status === 'skipped') {
+        initial[step.id] = step.total;
+      }
+    }
+    return initial;
+  });
+
+  const firstSeenRef = useRef<Record<string, number>>({});
+  const scheduledRef = useRef<Set<string>>(new Set());
+  const nextCascadeAtRef = useRef(0);
+  const timersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+      timersRef.current = [];
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isLiveTurn) return;
+    const now = Date.now();
+    for (const step of rawSteps) {
+      if (!(step.id in firstSeenRef.current)) {
+        firstSeenRef.current[step.id] = now;
+      }
+      const isTerminal =
+        step.pendingCount === 0 &&
+        (step.status === 'done' || step.status === 'failed' || step.status === 'skipped');
+      const settleKey = `${step.id}:${step.total}`;
+      if (isTerminal && !scheduledRef.current.has(settleKey)) {
+        scheduledRef.current.add(settleKey);
+        const minAt = firstSeenRef.current[step.id] + STEP_MIN_DWELL_MS;
+        const targetAt = Math.max(minAt, nextCascadeAtRef.current);
+        nextCascadeAtRef.current = targetAt + STEP_STAGGER_MS;
+        const delay = Math.max(0, targetAt - now);
+        const settledTotal = step.total;
+        const timerId = window.setTimeout(() => {
+          setSettledCounts((prev) => {
+            if ((prev[step.id] ?? 0) >= settledTotal) return prev;
+            return { ...prev, [step.id]: settledTotal };
+          });
+        }, delay);
+        timersRef.current.push(timerId);
+      }
+    }
+  });
+
+  if (rawSteps.length === 0) return null;
 
   return (
-    <div className="mb-3">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold transition ${
-          errorCount > 0
-            ? 'border-rose-300 bg-rose-50 text-rose-900 hover:bg-rose-100'
-            : pendingCount > 0
-              ? 'border-lavender bg-lavender/15 text-royal'
-              : 'border-plum/15 bg-cream/70 text-plum/80 hover:border-lavender'
-        }`}
-      >
-        {open ? (
-          <ChevronDown className="h-3.5 w-3.5" />
-        ) : (
-          <ChevronRight className="h-3.5 w-3.5" />
-        )}
-        <Wrench className="h-3.5 w-3.5" />
-        <span>
-          {tools.length} tool call{tools.length === 1 ? '' : 's'}
-          {pendingCount > 0 ? ' (running...)' : ''}
-          {errorCount > 0 ? ` • ${errorCount} blocked` : ''}
-        </span>
-      </button>
-
-      {open && (
-        <div className="mt-2.5 space-y-2.5 rounded-xl border border-plum/15 bg-cream/55 p-3 text-xs">
-          {tools.map((t) => (
-            <div
-              key={t.id}
-              className="overflow-hidden rounded-lg border border-plum/10 bg-surface"
-            >
-              <div className="flex items-center justify-between border-b border-plum/10 bg-cream/60 px-3 py-2">
-                <span className="font-mono text-xs font-bold text-royal">{t.name}</span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                    t.status === 'ok'
-                      ? 'bg-emerald-100 text-emerald-900'
-                      : t.status === 'error'
-                        ? 'bg-rose-100 text-rose-900'
-                        : 'bg-gold/30 text-plum'
-                  }`}
-                >
-                  {t.status}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 gap-2 p-2.5 md:grid-cols-2">
-                <div>
-                  <div className="mb-1 text-[10px] font-bold uppercase text-plum/55">
-                    Arguments
-                  </div>
-                  <pre className="max-h-44 overflow-auto rounded bg-plum/5 p-2 font-mono text-[11px] text-plum">
-                    {JSON.stringify(t.arguments, null, 2)}
-                  </pre>
-                </div>
-                <div>
-                  <div className="mb-1 text-[10px] font-bold uppercase text-plum/55">
-                    Result
-                  </div>
-                  <pre className="max-h-44 overflow-auto rounded bg-plum/5 p-2 font-mono text-[11px] text-plum">
-                    {t.result ? JSON.stringify(t.result, null, 2) : 'Waiting...'}
-                  </pre>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+    <div className="mb-2.5 pl-0.5 md:mb-3.5">
+      {plan?.goal && (
+        <div className="mb-1.5 text-xs font-semibold text-plum/60 md:mb-2">{plan.goal}</div>
       )}
+      <ol className="flex flex-col">
+        {rawSteps.map((step, idx) => {
+          const isLast = idx === rawSteps.length - 1;
+          const isTerminal =
+            step.pendingCount === 0 &&
+            (step.status === 'done' || step.status === 'failed' || step.status === 'skipped');
+          const isSettled = (settledCounts[step.id] ?? 0) >= step.total;
+          const effectiveStatus: PlanStepStatus =
+            isLiveTurn && isTerminal && !isSettled ? 'in_progress' : step.status;
+          const showAsActive =
+            effectiveStatus === 'in_progress' &&
+            (isStreaming || (isLiveTurn && isTerminal && !isSettled));
+          const hasMixedResult = effectiveStatus === 'done' && step.failedCount > 0;
+          const statusLabel = statusLabelForStep(
+            { ...step, status: effectiveStatus },
+            showAsActive,
+          );
+
+          return (
+            <li
+              key={step.id}
+              className={`relative flex items-start gap-2 md:gap-2.5 ${isLast ? '' : 'pb-2 md:pb-3'}`}
+            >
+              {/* Dotted vertical connector centered under the 14px icon */}
+              {!isLast && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute bottom-0 left-[6.5px] top-[18px] w-0 border-l border-dotted transition-colors duration-300 ${
+                    effectiveStatus === 'done'
+                      ? 'border-emerald-600/45'
+                      : effectiveStatus === 'failed'
+                        ? 'border-rose-400/55'
+                        : 'border-plum/25'
+                  }`}
+                />
+              )}
+
+              <span className="relative z-10 mt-[1px] flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                <PlanStatusIcon status={effectiveStatus} isStreaming={showAsActive} />
+              </span>
+
+              <div className="min-w-0 flex-1 text-xs leading-4 transition-colors duration-300">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={
+                      showAsActive
+                        ? 'animate-pulse font-semibold text-royal'
+                        : effectiveStatus === 'done' || effectiveStatus === 'in_progress'
+                          ? 'font-medium text-plum/85'
+                          : effectiveStatus === 'failed'
+                            ? 'font-semibold text-rose-800'
+                            : 'text-plum/45'
+                    }
+                  >
+                    {step.title}
+                  </span>
+
+                  {step.total > 1 && (
+                    <span
+                      className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                        showAsActive
+                          ? 'bg-lavender/20 text-royal'
+                          : effectiveStatus === 'failed'
+                            ? 'bg-rose-100 text-rose-800'
+                            : hasMixedResult
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-plum/8 text-plum/65'
+                      }`}
+                    >
+                      ×{step.total}
+                    </span>
+                  )}
+
+                  <span
+                    className={`text-[11px] ${
+                      showAsActive
+                        ? 'text-royal/75'
+                        : effectiveStatus === 'failed'
+                          ? 'text-rose-700/80'
+                          : hasMixedResult
+                            ? 'text-amber-800/85'
+                            : 'text-plum/40'
+                    }`}
+                  >
+                    {statusLabel}
+                  </span>
+                </div>
+
+                {showAsActive && (
+                  <div
+                    aria-hidden="true"
+                    className="mt-1.5 h-[3px] w-28 overflow-hidden rounded-full bg-lavender/20"
+                  >
+                    <div className="animate-timeline-shimmer h-full w-1/2 rounded-full" />
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }
@@ -310,7 +600,7 @@ function ChatErrorCard({
   return (
     <div
       role="alert"
-      className={`mt-3 rounded-xl border px-3.5 py-3 text-xs sm:text-sm ${boxStyle}`}
+      className={`mt-2.5 rounded-xl border px-3 py-2.5 text-xs md:mt-3 md:px-3.5 md:py-3 sm:text-sm ${boxStyle}`}
     >
       <div className="flex items-start gap-2.5">
         <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconStyle}`} />
@@ -370,14 +660,91 @@ export function ChatPage({
   onStopStreaming,
 }: ChatPageProps) {
   const [input, setInput] = useState('');
+  const [composerExpanded, setComposerExpanded] = useState(false);
   const [isOnline, setIsOnline] = useState(() => !isBrowserOffline());
-  const [listening, setListening] = useState(false);
-  const [voiceOutput, setVoiceOutput] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [speakingTurnId, setSpeakingTurnId] = useState<string | null>(null);
+  const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
-  const lastSpokenIdRef = useRef<string | null>(null);
+  const isRecordingRef = useRef(false);
+  const fatalVoiceErrorRef = useRef(false);
+  const voiceLangRef = useRef<string>('en-IN');
+  const restartTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const baseInputRef = useRef('');
+  const committedTranscriptRef = useRef('');
+  const segmentFinalRef = useRef('');
+  const interimTranscriptRef = useRef('');
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const measureCtxRef = useRef<CanvasRenderingContext2D | null>(null);
+  const inlineWidthRef = useRef(0);
+  const needsInstantScrollRef = useRef(true);
+  const prevConversationIdRef = useRef(activeConversationId);
+  const isSecureCtx = typeof window === 'undefined' ? true : window.isSecureContext;
   const sttSupported = Boolean(getSpeechRecognitionCtor());
+  const showMicButton = sttSupported || !isSecureCtx;
   const ttsSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+  useEffect(() => {
+    isRecordingRef.current = isRecording;
+  }, [isRecording]);
+
+  // Keep the composer 1 line tall when empty/short; expand to full width above buttons as text grows.
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+
+    const inlineMinPx = window.innerWidth >= 768 ? 36 : 32;
+    if (!input) {
+      if (composerExpanded) setComposerExpanded(false);
+      el.style.height = `${inlineMinPx}px`;
+      el.style.overflowY = 'hidden';
+      return;
+    }
+
+    if (!measureCtxRef.current) {
+      measureCtxRef.current = document.createElement('canvas').getContext('2d');
+    }
+    const cs = window.getComputedStyle(el);
+    const ctx = measureCtxRef.current;
+    let textWidth = 0;
+    if (ctx && !input.includes('\n')) {
+      ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      textWidth = ctx.measureText(input).width;
+    }
+
+    if (!composerExpanded) {
+      const padH = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const avail = el.clientWidth - padH;
+      if (avail > 0) inlineWidthRef.current = avail;
+      if (input.includes('\n') || (avail > 0 && textWidth > avail - 6)) {
+        setComposerExpanded(true);
+        return;
+      }
+      el.style.height = `${inlineMinPx}px`;
+      el.style.overflowY = 'hidden';
+      return;
+    }
+
+    if (
+      !input.includes('\n') &&
+      inlineWidthRef.current > 0 &&
+      textWidth <= inlineWidthRef.current - 20
+    ) {
+      setComposerExpanded(false);
+      return;
+    }
+
+    el.style.height = 'auto';
+    const maxPx = 168;
+    const minPx = 24;
+    const nextHeight = Math.min(maxPx, Math.max(minPx, el.scrollHeight));
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > maxPx ? 'auto' : 'hidden';
+  }, [input, composerExpanded]);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -390,75 +757,233 @@ export function ChatPage({
     };
   }, []);
 
+  function stopRecognitionInstance(abort = false) {
+    if (restartTimerRef.current) {
+      window.clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+    const inst = recognitionRef.current;
+    recognitionRef.current = null;
+    if (!inst) return;
+    inst.onresult = null;
+    inst.onerror = null;
+    inst.onend = null;
+    try {
+      if (abort) inst.abort();
+      else inst.stop();
+    } catch {
+      // Ignore already-stopped instance errors.
+    }
+  }
+
   useEffect(() => {
     return () => {
-      recognitionRef.current?.stop();
+      isRecordingRef.current = false;
+      stopRecognitionInstance(true);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
       if (ttsSupported) window.speechSynthesis.cancel();
     };
   }, [ttsSupported]);
 
-  // Read completed Genie replies aloud when voice output is enabled.
-  useEffect(() => {
-    if (!voiceOutput || !ttsSupported || streaming) return;
-    const last = turns[turns.length - 1];
-    if (
-      last &&
-      last.role === 'assistant' &&
-      last.status === 'completed' &&
-      last.text.trim() &&
-      last.id !== lastSpokenIdRef.current
-    ) {
-      lastSpokenIdRef.current = last.id;
+  function handleToggleSpeakTurn(turnId: string, text: string) {
+    if (!ttsSupported) return;
+    if (speakingTurnId === turnId) {
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(stripMarkdownForSpeech(last.text));
-      utterance.lang = 'en-IN';
-      window.speechSynthesis.speak(utterance);
-    }
-  }, [turns, streaming, voiceOutput, ttsSupported]);
-
-  function toggleListening() {
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) return;
-    if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
+      setSpeakingTurnId(null);
       return;
     }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(stripMarkdownForSpeech(text));
+    utterance.lang = 'en-IN';
+    utterance.onend = () => setSpeakingTurnId((cur) => (cur === turnId ? null : cur));
+    utterance.onerror = () => setSpeakingTurnId((cur) => (cur === turnId ? null : cur));
+    setSpeakingTurnId(turnId);
+    window.speechSynthesis.speak(utterance);
+  }
+
+  async function handleCopyTurn(turnId: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedTurnId(turnId);
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedTurnId((cur) => (cur === turnId ? null : cur));
+    }, 1600);
+  }
+
+  function buildMergedTranscript(): string {
+    return [
+      baseInputRef.current,
+      committedTranscriptRef.current.trim(),
+      segmentFinalRef.current.trim(),
+      interimTranscriptRef.current.trim(),
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
+
+  function syncLiveTranscriptToInput() {
+    setInput(buildMergedTranscript());
+  }
+
+  function startRecognitionSegment() {
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor || !isRecordingRef.current) return;
+
     try {
       const recognition = new Ctor();
-      recognition.lang = 'en-IN';
-      recognition.interimResults = false;
+      if (voiceLangRef.current) {
+        recognition.lang = voiceLangRef.current;
+      }
+      // Mobile Chrome duplicates/stalls with continuous=true; restart cleanly per utterance instead.
+      recognition.continuous = !isMobileSpeechEnv();
+      recognition.interimResults = true;
       recognition.maxAlternatives = 1;
+
       recognition.onresult = (event) => {
-        const transcript = event.results?.[0]?.[0]?.transcript?.trim();
-        if (transcript) {
-          setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        // Rebuild the current segment from index 0 to prevent Android Chrome duplicate chunks.
+        let segFinal = '';
+        let segInterim = '';
+        for (let i = 0; i < event.results.length; i++) {
+          const result = event.results[i];
+          const text = (result?.[0]?.transcript ?? '').trim();
+          if (!text) continue;
+          if (result.isFinal) {
+            segFinal = segFinal ? `${segFinal} ${text}` : text;
+          } else {
+            segInterim = segInterim ? `${segInterim} ${text}` : text;
+          }
         }
+        segmentFinalRef.current = segFinal;
+        interimTranscriptRef.current = segInterim;
+        syncLiveTranscriptToInput();
       };
-      recognition.onerror = () => setListening(false);
-      recognition.onend = () => setListening(false);
+
+      recognition.onerror = (event) => {
+        // Benign silence/abort events should never end an active dictation session.
+        if (event.error === 'no-speech' || event.error === 'aborted') {
+          return;
+        }
+        // Retry once using the browser default language if en-IN isn't installed on this device.
+        if (event.error === 'language-not-supported' && voiceLangRef.current === 'en-IN') {
+          voiceLangRef.current = '';
+          return;
+        }
+        fatalVoiceErrorRef.current = true;
+        isRecordingRef.current = false;
+        stopRecognitionInstance(true);
+        setIsRecording(false);
+        setVoiceError(speechErrorMessage(event.error));
+      };
+
+      recognition.onend = () => {
+        // Fold this segment into committed transcript before restarting on mobile/silence pauses.
+        const segText = [segmentFinalRef.current.trim(), interimTranscriptRef.current.trim()]
+          .filter(Boolean)
+          .join(' ');
+        if (segText) {
+          committedTranscriptRef.current = [committedTranscriptRef.current.trim(), segText]
+            .filter(Boolean)
+            .join(' ');
+          segmentFinalRef.current = '';
+          interimTranscriptRef.current = '';
+          syncLiveTranscriptToInput();
+        }
+        if (!isRecordingRef.current || fatalVoiceErrorRef.current) return;
+        restartTimerRef.current = window.setTimeout(() => {
+          if (isRecordingRef.current && !fatalVoiceErrorRef.current) {
+            startRecognitionSegment();
+          }
+        }, 250);
+      };
+
       recognitionRef.current = recognition;
-      setListening(true);
       recognition.start();
     } catch {
-      setListening(false);
+      fatalVoiceErrorRef.current = true;
+      isRecordingRef.current = false;
+      setIsRecording(false);
+      setVoiceError('Voice input could not start. Check microphone permissions and try again.');
     }
   }
 
-  function toggleVoiceOutput() {
-    if (!ttsSupported) return;
-    setVoiceOutput((prev) => {
-      const next = !prev;
-      if (!next) {
-        window.speechSynthesis.cancel();
-      }
-      return next;
-    });
+  function stopVoiceRecording(): string {
+    const merged = buildMergedTranscript();
+    isRecordingRef.current = false;
+    stopRecognitionInstance(false);
+    committedTranscriptRef.current = '';
+    segmentFinalRef.current = '';
+    interimTranscriptRef.current = '';
+    setIsRecording(false);
+    if (merged) {
+      setInput(merged);
+    }
+    return merged || input;
   }
 
-  useEffect(() => {
+  function toggleVoiceRecording() {
+    if (isRecordingRef.current) {
+      stopVoiceRecording();
+      return;
+    }
+    if (!isSecureCtx) {
+      setVoiceError('Voice input requires HTTPS or localhost — mobile HTTP blocks the mic.');
+      return;
+    }
+    if (!sttSupported) {
+      setVoiceError('Voice input is not supported in this mobile browser.');
+      return;
+    }
+    if (!isOnline || streaming) return;
+    if (ttsSupported) {
+      window.speechSynthesis.cancel();
+      setSpeakingTurnId(null);
+    }
+    setVoiceError(null);
+    fatalVoiceErrorRef.current = false;
+    baseInputRef.current = input.trim();
+    committedTranscriptRef.current = '';
+    segmentFinalRef.current = '';
+    interimTranscriptRef.current = '';
+    isRecordingRef.current = true;
+    setIsRecording(true);
+    startRecognitionSegment();
+  }
+
+  // Snap to the bottom before paint when opening or switching chats; smooth-scroll for live updates.
+  useLayoutEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    if (prevConversationIdRef.current !== activeConversationId) {
+      prevConversationIdRef.current = activeConversationId;
+      if (!streaming) {
+        needsInstantScrollRef.current = true;
+      }
+    }
+
+    if (needsInstantScrollRef.current) {
+      if (turns.length > 0) {
+        el.scrollTop = el.scrollHeight;
+        needsInstantScrollRef.current = false;
+      } else if (!historyLoading) {
+        needsInstantScrollRef.current = false;
+      }
+      return;
+    }
+
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [turns, streaming]);
+  }, [activeConversationId, turns, streaming, historyLoading]);
 
   async function submitText(text: string, clearComposer = true) {
     const clean = text.trim();
@@ -472,23 +997,73 @@ export function ChatPage({
 
   function handleFormSubmit(e: FormEvent) {
     e.preventDefault();
-    void submitText(input);
+    setVoiceError(null);
+    const text = isRecordingRef.current ? stopVoiceRecording() : input;
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      textareaRef.current?.blur();
+    }
+    void submitText(text);
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      void submitText(input);
+      setVoiceError(null);
+      const text = isRecordingRef.current ? stopVoiceRecording() : input;
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        textareaRef.current?.blur();
+      }
+      void submitText(text);
     }
   }
+
+  const actionButton = streaming ? (
+    <button
+      type="button"
+      onPointerDown={(e) => e.preventDefault()}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => void onStopStreaming()}
+      aria-label="Stop response"
+      title="Stop response"
+      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-700 text-white outline-none transition hover:bg-rose-800 focus:outline-none focus-visible:outline-none focus-visible:ring-0 active:scale-95 md:h-9 md:w-9"
+    >
+      <Square className="h-3.5 w-3.5 fill-current" />
+    </button>
+  ) : (
+    <button
+      type="submit"
+      disabled={!input.trim() || !isOnline}
+      onPointerDown={(e) => e.preventDefault()}
+      onMouseDown={(e) => e.preventDefault()}
+      aria-label="Send message"
+      title="Send message"
+      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-royal text-cream outline-none transition hover:bg-plum focus:outline-none focus-visible:outline-none focus-visible:ring-0 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 md:h-9 md:w-9"
+    >
+      <Send className="h-3.5 w-3.5 -translate-x-[0.5px] md:h-4 md:w-4" />
+    </button>
+  );
 
   return (
     <section
       aria-label="Genie chat"
-      className="flex h-full min-h-[540px] flex-col rounded-2xl border border-plum/15 bg-surface shadow-md shadow-plum/10"
+      className="relative flex h-full min-h-0 flex-1 flex-col rounded-none border-0 bg-surface shadow-none md:min-h-[360px] md:rounded-2xl md:border md:border-plum/15 md:shadow-md md:shadow-plum/10 lg:min-h-0"
     >
-      {/* Chat header with floating history popover */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-t-2xl border-b border-plum/10 bg-cream/55 px-4 py-3">
+      {/* Mobile floating chat menu button (belongs to chatbot, below guards strip) */}
+      <div className="absolute left-2.5 top-2.5 z-20 md:hidden">
+        <ChatHistoryPopover
+          conversations={conversations}
+          activeId={activeConversationId}
+          loading={historyLoading}
+          variant="floating"
+          onSelect={onSelectConversation}
+          onNewChat={onNewChat}
+          onRename={onRenameConversation}
+          onDelete={onDeleteConversation}
+        />
+      </div>
+
+      {/* Desktop chat header anchored in brand plum to match LiveCartCard (hidden below 768px) */}
+      <div className="hidden flex-wrap items-center justify-between gap-3 rounded-t-2xl border-b border-gold/35 bg-plum px-5 py-4 text-cream md:flex">
         <div className="flex min-w-0 items-center gap-3">
           <ChatHistoryPopover
             conversations={conversations}
@@ -500,56 +1075,59 @@ export function ChatPage({
             onDelete={onDeleteConversation}
           />
           <div className="min-w-0">
-            <h1 className="truncate text-base font-bold text-plum">{activeTitle}</h1>
-            <p className="truncate text-xs text-plum/65">
-              {user.city} • {user.diet}
-              {user.allergens.length > 0
-                ? ` • no ${user.allergens.map(formatAllergen).join(', ')}`
-                : ''}
-            </p>
+            <h1 className="truncate text-base font-bold leading-snug text-cream">{activeTitle}</h1>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-cream/75">
+              <span>{user.city}</span>
+              <span
+                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-none capitalize ${headerDietChipClass(
+                  user.diet,
+                )}`}
+              >
+                {user.diet}
+              </span>
+              {user.allergens.length > 0 && (
+                <span className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-medium leading-none text-cream/85">
+                  no {user.allergens.map(formatAllergen).join(', ')}
+                </span>
+              )}
+            </div>
           </div>
         </div>
-
-        {ttsSupported && (
-          <button
-            type="button"
-            onClick={toggleVoiceOutput}
-            aria-pressed={voiceOutput}
-            title={voiceOutput ? 'Mute spoken replies' : 'Read Genie replies aloud'}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-              voiceOutput
-                ? 'border-royal bg-royal text-cream'
-                : 'border-plum/20 bg-surface text-plum/80 hover:border-lavender'
-            }`}
-          >
-            {voiceOutput ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-            <span className="hidden sm:inline">{voiceOutput ? 'Voice on' : 'Voice off'}</span>
-          </button>
-        )}
       </div>
 
-      {/* Scrollable transcript */}
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5">
+      {/* Scrollable transcript (no scrollbar on empty default view; clears floating menu on mobile) */}
+      <div
+        ref={scrollContainerRef}
+        className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:px-5 ${
+          turns.length === 0
+            ? 'no-scrollbar pb-3 pt-12 md:py-4'
+            : 'space-y-3 pb-3 pt-[60px] md:space-y-4 md:py-5'
+        }`}
+      >
         {turns.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center py-8 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-plum text-gold shadow-md">
-              <Sparkles className="h-7 w-7" />
+          <div className="flex min-h-full flex-col items-center justify-center py-1 text-center md:py-2">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-plum p-2 shadow-md md:h-14 md:w-14 md:p-2.5">
+              <img
+                src="/brand/svg/mark-on-dark.svg"
+                alt="Twiggy Genie"
+                className="h-full w-full object-contain"
+              />
             </div>
-            <h2 className="mt-4 text-xl font-bold text-plum">
+            <h2 className="mt-2.5 text-base font-bold text-plum md:mt-3 md:text-xl">
               What are you craving today?
             </h2>
-            <p className="mt-1.5 max-w-md text-sm text-plum/70">
+            <p className="mt-1 max-w-md text-xs text-plum/70 md:text-sm">
               Ask Genie to search menus, compare dishes, edit your cart, and preview your order.
               All diet and allergen rules are enforced server-side.
             </p>
 
-            <div className="mt-6 flex flex-wrap justify-center gap-2.5">
+            <div className="mt-3.5 flex flex-wrap justify-center gap-1.5 md:mt-4 md:gap-2">
               {SAMPLE_PROMPTS.map((prompt) => (
                 <button
                   key={prompt}
                   type="button"
                   onClick={() => void submitText(prompt)}
-                  className="rounded-full border border-plum/20 bg-cream/60 px-4 py-2 text-sm font-medium text-plum transition hover:border-lavender hover:bg-lavender/15 hover:text-royal"
+                  className="min-h-[34px] rounded-full border border-plum/20 bg-cream/60 px-3 py-1.5 text-xs font-medium text-plum transition hover:border-lavender hover:bg-lavender/15 hover:text-royal md:min-h-0 md:px-3.5 md:py-1.5 md:text-sm"
                 >
                   {prompt}
                 </button>
@@ -557,11 +1135,11 @@ export function ChatPage({
             </div>
 
             {favorites.some((f) => f.compatible_with_profile && f.restaurant_is_open) && (
-              <div className="mt-6 w-full max-w-lg border-t border-plum/10 pt-4">
-                <p className="mb-2 text-xs font-bold uppercase tracking-wide text-plum/55">
+              <div className="mt-4 w-full max-w-lg border-t border-plum/10 pt-3 md:mt-5 md:pt-3.5">
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-plum/55 md:mb-2 md:text-xs">
                   Your usuals
                 </p>
-                <div className="flex flex-wrap justify-center gap-2">
+                <div className="flex flex-wrap justify-center gap-1.5 md:gap-2">
                   {favorites
                     .filter((f) => f.compatible_with_profile && f.restaurant_is_open)
                     .slice(0, 3)
@@ -574,7 +1152,7 @@ export function ChatPage({
                             `Add my usual ${fav.dish_name} from ${fav.restaurant_name} (${fav.dish_id})`,
                           )
                         }
-                        className="rounded-full border border-gold/80 bg-gold/20 px-3.5 py-1.5 text-xs font-semibold text-plum transition hover:border-royal hover:bg-gold/35"
+                        className="min-h-[32px] rounded-full border border-gold/80 bg-gold/20 px-3 py-1 text-xs font-semibold text-plum transition hover:border-royal hover:bg-gold/35 md:min-h-0 md:px-3.5 md:py-1.5"
                       >
                         {fav.dish_name} • ₹{fav.price_inr}
                       </button>
@@ -587,36 +1165,53 @@ export function ChatPage({
           turns.map((turn, idx) =>
             turn.role === 'user' ? (
               <div key={turn.id} className="flex justify-end">
-                <div className="max-w-[78%] rounded-2xl rounded-br-sm bg-royal px-4 py-3 text-sm leading-relaxed text-cream shadow-sm sm:text-base">
+                <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-royal px-3 py-2 text-sm leading-snug text-cream shadow-sm md:max-w-[78%] md:px-4 md:py-3 md:text-base md:leading-relaxed">
                   <p className="whitespace-pre-wrap">{turn.text}</p>
                 </div>
               </div>
             ) : (
               <div key={turn.id} className="flex justify-start">
-                <div className="max-w-[90%] rounded-2xl rounded-bl-sm border border-plum/12 bg-cream/45 px-4 py-3.5 text-sm text-plum shadow-sm sm:text-base">
-                  <div className="mb-2 flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-royal" />
-                    <span className="text-sm font-bold text-plum">Genie</span>
+                <div className="max-w-[92%] rounded-2xl rounded-bl-sm border border-lavender/20 bg-lavender/[0.06] px-3 py-2.5 text-sm text-plum shadow-sm md:max-w-[90%] md:px-4 md:py-3.5 md:text-base">
+                  <div className="mb-2 flex items-center gap-1.5 leading-none md:mb-2.5 md:gap-2">
+                    <img
+                      src="/brand/svg/mark-on-light.svg"
+                      alt=""
+                      aria-hidden="true"
+                      className="block h-5 w-5 shrink-0 -translate-y-[1px] object-contain md:h-[22px] md:w-[22px]"
+                    />
+                    <span className="text-sm font-bold leading-none text-plum md:text-[15px]">
+                      Genie
+                    </span>
                     {turn.simulated && (
-                      <span className="rounded-full bg-gold/35 px-2 py-0.5 text-[11px] font-bold text-plum">
+                      <span className="inline-flex items-center rounded-full bg-gold/35 px-2 py-0.5 text-[11px] font-bold leading-none text-plum">
                         Simulated
                       </span>
                     )}
                     {turn.status === 'streaming' && (
-                      <span className="text-xs font-medium text-royal">Thinking...</span>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium leading-none text-royal">
+                        <span className="text-plum/30">•</span>
+                        <span className="animate-pulse">Thinking…</span>
+                      </span>
                     )}
                     {turn.status === 'cancelled' && (
-                      <span className="text-xs font-medium text-plum/55">Stopped</span>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium leading-none text-plum/55">
+                        <span className="text-plum/30">•</span>
+                        <span>Stopped</span>
+                      </span>
                     )}
                   </div>
 
-                  {turn.plan && (
-                    <InlinePlanBar plan={turn.plan} isStreaming={turn.status === 'streaming'} />
+                  {(turn.plan || turn.tools.length > 0) && (
+                    <TaskTimeline
+                      plan={turn.plan}
+                      tools={turn.tools}
+                      isStreaming={turn.status === 'streaming'}
+                    />
                   )}
-                  {turn.tools.length > 0 && <InlineToolTrace tools={turn.tools} />}
+                  {turn.tools.length > 0 && <ToolCallTrace tools={turn.tools} />}
 
                   {turn.text ? (
-                    <FormattedReply text={turn.text} />
+                    <FormattedReply text={turn.text} isStreaming={turn.status === 'streaming'} />
                   ) : turn.status === 'streaming' ? (
                     <span className="inline-block h-4 w-2 animate-pulse rounded bg-royal/60" />
                   ) : null}
@@ -639,6 +1234,51 @@ export function ChatPage({
                       />
                     );
                   })()}
+
+                  {turn.text && turn.status !== 'streaming' && (
+                    <div className="mt-2 flex items-center gap-0.5 pt-0.5 md:mt-2.5 md:gap-1 md:pt-1">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyTurn(turn.id, turn.text)}
+                        aria-label={copiedTurnId === turn.id ? 'Copied' : 'Copy response'}
+                        title={copiedTurnId === turn.id ? 'Copied' : 'Copy response'}
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition active:scale-95 md:h-7 md:w-7 ${
+                          copiedTurnId === turn.id
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'text-plum/50 hover:bg-plum/10 hover:text-plum'
+                        }`}
+                      >
+                        {copiedTurnId === turn.id ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+
+                      {ttsSupported && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSpeakTurn(turn.id, turn.text)}
+                          aria-pressed={speakingTurnId === turn.id}
+                          aria-label={
+                            speakingTurnId === turn.id ? 'Stop reading aloud' : 'Read aloud'
+                          }
+                          title={speakingTurnId === turn.id ? 'Stop reading' : 'Read aloud'}
+                          className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition active:scale-95 md:h-7 md:w-7 ${
+                            speakingTurnId === turn.id
+                              ? 'bg-royal text-cream'
+                              : 'text-plum/50 hover:bg-plum/10 hover:text-plum'
+                          }`}
+                        >
+                          {speakingTurnId === turn.id ? (
+                            <Square className="h-3 w-3 fill-current" />
+                          ) : (
+                            <Volume2 className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             ),
@@ -650,67 +1290,118 @@ export function ChatPage({
       {!isOnline && (
         <div
           role="status"
-          className="flex items-center gap-2 border-t border-rose-200 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-900 sm:text-sm"
+          className="flex items-center gap-2 border-t border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-900 md:px-4 md:py-2 sm:text-sm"
         >
           <WifiOff className="h-4 w-4 shrink-0 text-rose-700" />
           <span>You&apos;re offline. Reconnect to send messages to Genie.</span>
         </div>
       )}
 
-      {/* Bottom composer */}
+      {voiceError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 border-t border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-950 md:px-4 md:py-2"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+          <span className="flex-1 leading-snug">{voiceError}</span>
+          <button
+            type="button"
+            onClick={() => setVoiceError(null)}
+            aria-label="Dismiss voice notice"
+            className="shrink-0 text-amber-800/70 hover:text-amber-950"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Unified composer card: 1 line when empty/short, expands full-width above buttons as text grows */}
       <form
         onSubmit={handleFormSubmit}
-        className="flex items-end gap-3 rounded-b-2xl border-t border-plum/10 bg-cream/60 px-4 py-3.5"
+        className="shrink-0 border-t border-plum/10 bg-plum/[0.03] px-2.5 py-2 md:rounded-b-2xl md:px-4 md:py-3"
       >
-        <textarea
-          rows={1}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder='Ask Genie ("spicy veg under ₹300 that arrives in 30 min")...'
-          aria-label="Message Genie"
-          className="max-h-28 min-h-[44px] flex-1 resize-none rounded-xl border border-plum/20 bg-surface px-4 py-2.5 text-sm text-plum placeholder:text-plum/45 focus:border-royal sm:text-base"
-        />
+        <div
+          className={`flex rounded-2xl border border-plum/15 bg-surface shadow-sm transition-[border-color] focus-within:border-lavender ${
+            composerExpanded
+              ? 'flex-col gap-1.5 px-3 pb-2 pt-2.5 md:gap-2 md:px-3.5 md:pb-2.5 md:pt-3'
+              : 'flex-row items-center gap-1.5 px-2 py-1.5 md:gap-2 md:px-2.5 md:py-1.5'
+          }`}
+        >
+          <textarea
+            ref={textareaRef}
+            data-chat-composer="true"
+            rows={1}
+            value={input}
+            onChange={(e) => {
+              const next = e.target.value;
+              setInput(next);
+              if (isRecordingRef.current) {
+                baseInputRef.current = next;
+                committedTranscriptRef.current = '';
+                segmentFinalRef.current = '';
+                interimTranscriptRef.current = '';
+              }
+            }}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              isRecording ? 'Listening…' : 'Ask Genie ("spicy veg under ₹300")...'
+            }
+            aria-label="Message Genie"
+            className={`composer-scrollbar max-h-[168px] resize-none overflow-y-hidden border-0 bg-transparent text-sm leading-6 text-plum placeholder:text-plum/45 outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 md:text-base ${
+              composerExpanded
+                ? 'min-h-[24px] w-full p-0'
+                : 'h-8 min-h-[32px] min-w-0 flex-1 py-1 pl-1.5 pr-0.5 md:h-9 md:min-h-[36px] md:py-1.5'
+            } ${input ? '' : 'overflow-x-hidden whitespace-nowrap text-ellipsis'}`}
+          />
 
-        {sttSupported && !streaming && (
-          <button
-            type="button"
-            disabled={!isOnline}
-            onClick={toggleListening}
-            aria-pressed={listening}
-            aria-label={listening ? 'Stop voice input' : 'Speak your order'}
-            title={listening ? 'Stop listening' : 'Voice order (English / Hinglish)'}
-            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition disabled:opacity-45 ${
-              listening
-                ? 'animate-pulse border-rose-400 bg-rose-600 text-white'
-                : 'border-plum/20 bg-surface text-plum hover:border-lavender hover:text-royal'
+          <div
+            className={`flex shrink-0 items-center gap-1 ${
+              composerExpanded ? 'w-full justify-end' : ''
             }`}
           >
-            {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-          </button>
-        )}
+            {showMicButton && !streaming && (
+              <button
+                type="button"
+                disabled={!isOnline}
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={toggleVoiceRecording}
+                aria-pressed={isRecording}
+                aria-label={isRecording ? 'Pause voice recording' : 'Speak your order'}
+                title={
+                  isRecording
+                    ? 'Listening — tap to pause'
+                    : 'Voice order (English / Hinglish)'
+                }
+                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full outline-none transition focus:outline-none focus-visible:outline-none focus-visible:ring-0 active:scale-95 disabled:opacity-45 md:h-9 md:w-9 ${
+                  isRecording
+                    ? 'voice-mic-active bg-rose-600 text-white hover:bg-rose-700'
+                    : 'text-plum/70 hover:bg-lavender/15 hover:text-royal'
+                }`}
+              >
+                {isRecording ? (
+                  <span aria-hidden="true" className="inline-flex items-center gap-[2px]">
+                    {VOICE_BARS.map((bar, i) => (
+                      <span
+                        key={i}
+                        className="voice-bar block w-[2.5px] rounded-full bg-white"
+                        style={{
+                          height: bar.height,
+                          animationDelay: bar.delay,
+                          animationDuration: bar.duration,
+                        }}
+                      />
+                    ))}
+                  </span>
+                ) : (
+                  <Mic className="h-4 w-4" />
+                )}
+              </button>
+            )}
 
-        {streaming ? (
-          <button
-            type="button"
-            onClick={() => void onStopStreaming()}
-            aria-label="Stop response"
-            className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-rose-700 px-4 text-sm font-semibold text-white hover:bg-rose-800"
-          >
-            <Square className="h-4 w-4 fill-current" />
-            Stop
-          </button>
-        ) : (
-          <button
-            type="submit"
-            disabled={!input.trim() || !isOnline}
-            aria-label="Send message"
-            className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-royal px-5 text-sm font-semibold text-cream shadow-sm transition hover:bg-plum disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Send className="h-4 w-4" />
-            Send
-          </button>
-        )}
+            {actionButton}
+          </div>
+        </div>
       </form>
     </section>
   );

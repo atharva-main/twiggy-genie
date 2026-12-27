@@ -227,6 +227,7 @@ export const api = {
       min_rating: params.min_rating,
       max_price_band: params.max_price_band,
       max_eta_minutes: params.max_eta_minutes,
+      sort: params.sort,
       limit: params.limit,
       offset: params.offset,
     });

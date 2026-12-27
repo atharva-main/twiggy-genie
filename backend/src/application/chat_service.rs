@@ -624,6 +624,8 @@ impl ChatService {
                 saw_completion_tokens = true;
             }
 
+            let used_model = resp.model.clone().unwrap_or_else(|| model_name.clone());
+
             if resp.cancelled {
                 if !resp.content.is_empty() {
                     final_reply.push_str(&resp.content);
@@ -640,7 +642,7 @@ impl ChatService {
                             is_error: false,
                             plan_snapshot: current_plan.clone(),
                             status: ChatMessageStatus::Cancelled,
-                            model: Some(model_name.clone()),
+                            model: Some(used_model.clone()),
                             prompt_tokens: resp.usage.prompt_tokens,
                             completion_tokens: resp.usage.completion_tokens,
                         })
@@ -674,7 +676,7 @@ impl ChatService {
                             is_error: true,
                             plan_snapshot: current_plan.clone(),
                             status: ChatMessageStatus::Error,
-                            model: Some(model_name.clone()),
+                            model: Some(used_model.clone()),
                             prompt_tokens: resp.usage.prompt_tokens,
                             completion_tokens: resp.usage.completion_tokens,
                         })
@@ -707,7 +709,7 @@ impl ChatService {
                         is_error: false,
                         plan_snapshot: current_plan.clone(),
                         status: ChatMessageStatus::Completed,
-                        model: Some(model_name.clone()),
+                        model: Some(used_model.clone()),
                         prompt_tokens: resp.usage.prompt_tokens,
                         completion_tokens: resp.usage.completion_tokens,
                     })
@@ -738,7 +740,7 @@ impl ChatService {
                     is_error: false,
                     plan_snapshot: current_plan.clone(),
                     status: ChatMessageStatus::Completed,
-                    model: Some(model_name.clone()),
+                    model: Some(used_model.clone()),
                     prompt_tokens: resp.usage.prompt_tokens,
                     completion_tokens: resp.usage.completion_tokens,
                 })
@@ -892,7 +894,7 @@ impl ChatService {
                 let _ = synth_fwd.await;
 
                 let fallback_msg = "I reached the maximum number of steps for this turn. Please tell me how you'd like to proceed.".to_string();
-                let (reply_text, used_reason, p_tok, c_tok) = match synth_res {
+                let (reply_text, used_reason, p_tok, c_tok, synth_model) = match synth_res {
                     Ok(r) if !r.cancelled && !r.content.trim().is_empty() => {
                         if let Some(p) = r.usage.prompt_tokens {
                             total_prompt_tokens = total_prompt_tokens.saturating_add(p);
@@ -907,6 +909,7 @@ impl ChatService {
                             "stop".to_string(),
                             r.usage.prompt_tokens,
                             r.usage.completion_tokens,
+                            r.model.unwrap_or_else(|| model_name.clone()),
                         )
                     }
                     _ => {
@@ -915,7 +918,13 @@ impl ChatService {
                                 text: fallback_msg.clone(),
                             })
                             .await;
-                        (fallback_msg, "max_iterations".to_string(), None, None)
+                        (
+                            fallback_msg,
+                            "max_iterations".to_string(),
+                            None,
+                            None,
+                            model_name.clone(),
+                        )
                     }
                 };
 
@@ -932,7 +941,7 @@ impl ChatService {
                         is_error: false,
                         plan_snapshot: current_plan.clone(),
                         status: ChatMessageStatus::Completed,
-                        model: Some(model_name.clone()),
+                        model: Some(synth_model),
                         prompt_tokens: p_tok,
                         completion_tokens: c_tok,
                     })

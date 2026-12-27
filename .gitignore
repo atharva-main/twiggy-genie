@@ -46,5 +46,7 @@ Thumbs.db
 
 # Additionals
 AGENTS.md
-docs/
+docs/*
+!docs/contract.md
+!docs/routes.md
 dataset/

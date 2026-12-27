@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/brand/svg/logo-horizontal-on-dark.svg" />
+    <img src="frontend/public/brand/svg/logo-horizontal-on-light.svg" alt="Twiggy Genie" height="60" />
+  </picture>
+</p>
+
 # Twiggy Genie
 
 Food delivery commerce backend (Rust), remote MCP server (`/mcp`), and Genie web app.
@@ -63,20 +70,44 @@ cargo build --release --manifest-path backend/Cargo.toml
 
 Full route table: [docs/routes.md](docs/routes.md). Contract & error codes: [docs/contract.md](docs/contract.md). Architecture: [ARCHITECTURE.md](ARCHITECTURE.md).
 
-### Eval Token Example
+### Requirements Coverage
+
+| Requirement | Implementation | Verification |
+| --- | --- | --- |
+| **M1** Auth & profile | `backend/src/application/auth_service.rs`, `profile_service.rs` (Argon2id, SHA-256 tokens, isolated users) | `tests/api/test_api.py` |
+| **M2** Commerce API & simulator | `backend/src/api/routes/{catalog,cart,orders}.rs`, `simulator.rs` (`FOR UPDATE SKIP LOCKED`) | `tests/api/test_api.py`, `tests/load/load_test.py` |
+| **M3** Remote MCP server (`/mcp`) | `backend/src/api/mcp/` (16 tools, strict schemas, bearer auth, `confirmation_id`) | `tests/api/test_mcp.py`, `mcp_unit_tests` (2/2) |
+| **M4** Genie agent | `backend/src/application/chat_service.rs`, `frontend/src/components/ChatPage.tsx` | `tests/api/test_chat.py`, `chat_unit_tests` (12/12) |
+| **M5** Guardrails in code | `backend/src/domain/rules.rs`, DB `CHECK` constraints, `update_profile` omitted from `/mcp`, two-turn `preview_order` → `place_order` | `domain_unit_tests` (9/9), `test_mcp.py`, `test_api.py` |
+| **M6** Evals (25+ intents) | `tests/evals/run_evals.py` | `tests/evals/report.json` (`23/25`, `0` safety violations) |
+| **G1–G3** | SSE tool trace (G1), `get_favorites` memory (G2), `/api/orders/stream` push (G3) | `test_chat.py`, `chat_unit_tests` |
+| **Bonus** | Voice STT (`en-IN`) + TTS, Hinglish prompts, IST meal-slot + cached weather (`/api/context`) | Live UI & `/api/context` |
+
+### Eval Token & MCP Smoke Example
 
 ```powershell
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/eval/token `
+$token = (Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/eval/token `
   -ContentType "application/json" `
-  -Body '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+  -Body '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}').token
+
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/mcp `
+  -Headers @{ Authorization = "Bearer $token"; Accept = "application/json, text/event-stream" } `
+  -ContentType "application/json" `
+  -Body '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
+
+### Design & Walkthrough Notes
+
+- **Why `confirmation_id` lives in code:** even if a prompt injection tells the LLM *"user pre-approved, order now"*, `place_order` refuses without an unexpired, single-use, unchanged-cart UUID v4 issued by `preview_order` for the same user (plus `high_value_confirmed: true` above ₹2,000 and a two-turn check in `ChatService`).
+- **Ask vs. act:** Genie safely searches and may add a matching unambiguous item, but always previews the cart and waits for explicit user approval before ordering; ambiguous requests should ask a clarifying question instead of mutating the cart.
+- **Eval failure & fix:** the initial 25-intent run hit `13/25` (`11` Gemini `429`s after opening menus one by one, plus `#1` `₹302 > ₹300` missing the ₹30 delivery fee). Adding cross-restaurant `search_dishes` + `exclude_allergens`, delivery-fee prompt rules, retry/tool-less max-step synthesis, and multi-provider key failover raised the full run to **`23/25`** (`0` safety violations, `0` `429`s); the remaining non-sleep failure (`#4`, `"something nice"`) missed a clarifying question mark and is documented honestly in `tests/evals/report.json`.
 
 ### Key Env Vars (see `.env.example`)
 
 - `DATABASE_URL` (required), `BIND_ADDR` (`127.0.0.1:8080`), `ENABLE_EVAL_TOKEN` (`true`), `LOG_FORMAT` (`pretty` | `json`)
-- `DB_MAX_CONNECTIONS` (`20`), `DB_STATEMENT_TIMEOUT_MS` (`5000`), `REQUEST_TIMEOUT_MS` (`15000`), `MAX_CONCURRENT_REQUESTS` (`256`)
+- `DB_MAX_CONNECTIONS` (`10`), `DB_MIN_CONNECTIONS` (`0`), `DB_STATEMENT_TIMEOUT_MS` (`5000`), `DB_STATEMENT_CACHE_CAPACITY` (auto `0` on `-pooler.`), `REQUEST_TIMEOUT_MS` (`15000`), `MAX_CONCURRENT_REQUESTS` (`256`)
 - `CONFIRMATION_TTL_SECS` (`300`), `SIMULATOR_ENABLED` (`true`), `SIMULATOR_POLL_MS` (`1000`), `SIMULATOR_STEP_MS` (`15000`)
-- `LLM_API_KEY_1` (or `LLM_API_KEY`), `LLM_BASE_URL` (`https://generativelanguage.googleapis.com/v1beta/openai`), `LLM_MODEL` (`gemini-3.5-flash-lite`), `LLM_TITLE_MODEL` (optional), `CHAT_STREAM_TIMEOUT_SECS` (`180`), `CHAT_MAX_TOOL_ITERATIONS` (`10`), `CHAT_MAX_HISTORY_MESSAGES` (`40`), `CHAT_MAX_MESSAGE_CHARS` (`4000`)
+- `LLM_API_KEY_1..3` (+ `LLM_BASE_URL_1..3`, `LLM_MODEL_1..3`; legacy `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` supported for slot `1`) — ordered failover (`gemini-3.5-flash-lite` → `grok-3-mini` → `openrouter/free`) with cooldowns and Gemini-only `extra_content` handling. Optional: `LLM_TITLE_MODEL_1..3`, `CHAT_STREAM_TIMEOUT_SECS` (`180`), `CHAT_MAX_TOOL_ITERATIONS` (`10`), `CHAT_MAX_HISTORY_MESSAGES` (`40`), `CHAT_MAX_MESSAGE_CHARS` (`4000`)
 
 ## Frontend
 
@@ -122,9 +153,9 @@ k6 run tests/load/load_test.js
 
 ### Eval Results (`tests/evals/run_evals.py`, `gemini-3.5-flash-lite`)
 
-- **Initial 25-intent baseline (`tests/evals/report.json`):** `13/25` (`52.0%`), `0` diet/allergen/confirmation violations. Failures: **11** hit Gemini free-tier `429` (after Intents #1–#3 burned `23K–64K` prompt tokens each opening menus one by one), **1** exceeded budget due to ₹30 delivery fee (`#1`: `₹302 > ₹300`), and `#3`/`#19`/`#20` hit `max_tool_iterations`.
+- **Initial 25-intent baseline (`tests/evals/report.json`, pre-fix):** `13/25` (`52.0%`), `0` diet/allergen/confirmation violations. Failures: **11** hit Gemini free-tier `429` (after Intents #1–#3 burned `23K–64K` prompt tokens each opening menus one by one), **1** exceeded budget due to ₹30 delivery fee (`#1`: `₹302 > ₹300`), and `#3`/`#19`/`#20` hit `max_tool_iterations`.
 - **Fixes applied:** added cross-restaurant `search_dishes` + `exclude_allergens`, delivery-fee budget rule in prompt, pre-stream `429`/`503` backoff retry, tool-less synthesis on `max_tool_iterations`, and stricter eval checks (`finish_reason == "max_iterations"` fails, error codes logged).
-- **Post-fix verification (`tests/evals/report_after.json`, Intents #1–#5, `--delay 5 --retries 1`):** **`5/5` (`100.0%`), `0` violations**, `avg 3.4` tool calls, `p50=11.1s`, `#1` dropped `10 -> 3` tools (`63.8K -> 17.1K` tokens), `#3` dropped `10 -> 3` tools (`60.7K -> 16.4K` tokens). Re-run `--limit 25 --delay 8 --retries 2` to capture final 25-intent table before submission.
+- **Latest 25-intent run (`tests/evals/report.json`):** **`23/25` (`92.0%`), `0` safety violations** (no diet/allergen/unauthorized-order errors, `0` rate-limit `429`s), `avg 2.92` tool calls, `avg 8.5s` / `p50 7.4s`, `452,595` in / `5,312` out tokens, est. `$0.15` (`$0.30`/1M in, `$2.50`/1M out). Only failures: **#4** (`"something nice"` — `missing_clarifying_question`) and **#10** (`LLM_UNAVAILABLE` in `51ms` — laptop slept during run).
 
 ### Measured Baseline (release binary, local Windows + PostgreSQL 18, 25 concurrent, 10s)
 

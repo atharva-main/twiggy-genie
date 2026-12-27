@@ -112,7 +112,7 @@ export function FloatingScrollbar() {
     <div
       aria-hidden="true"
       style={{ top: `${topOffset}px` }}
-      className="pointer-events-none fixed bottom-0 right-0 z-50 w-3"
+      className="pointer-events-none fixed bottom-0 right-0 z-50 hidden w-3 md:block"
     >
       <div
         onMouseDown={(e) => {

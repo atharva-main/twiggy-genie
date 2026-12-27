@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   AlertTriangle,
   Clock,
@@ -46,6 +46,45 @@ export function CartDrawer({
   onConfirmPlace,
   onOpenRestaurant,
 }: CartDrawerProps) {
+  const [rendered, setRendered] = useState(open);
+  const [closing, setClosing] = useState(false);
+  const [cachedPreview, setCachedPreview] = useState<OrderPreview | null>(preview);
+  const [dragY, setDragY] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [dragInteracted, setDragInteracted] = useState(false);
+  const [dragDismissed, setDragDismissed] = useState(false);
+  const dragStartYRef = useRef<number | null>(null);
+  const dragStartTimeRef = useRef(0);
+  const lastDragYRef = useRef(0);
+
+  useEffect(() => {
+    if (open) {
+      setCachedPreview(preview);
+    }
+  }, [open, preview]);
+
+  useEffect(() => {
+    if (open) {
+      setRendered(true);
+      setClosing(false);
+      setDragY(0);
+      setDragging(false);
+      setDragInteracted(false);
+      setDragDismissed(false);
+      return;
+    }
+    if (!rendered) return;
+    setClosing(true);
+    const id = window.setTimeout(() => {
+      setRendered(false);
+      setClosing(false);
+      setDragY(0);
+      setDragInteracted(false);
+      setDragDismissed(false);
+    }, 220);
+    return () => window.clearTimeout(id);
+  }, [open, rendered]);
+
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
@@ -55,15 +94,80 @@ export function CartDrawer({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  function handleHeaderPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (typeof window === 'undefined' || window.innerWidth >= 768) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button, a')) return;
+    dragStartYRef.current = e.clientY;
+    dragStartTimeRef.current = performance.now();
+    lastDragYRef.current = 0;
+    setDragging(true);
+    setDragInteracted(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
 
+  function handleHeaderPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    if (dragStartYRef.current === null) return;
+    const dy = Math.max(0, e.clientY - dragStartYRef.current);
+    lastDragYRef.current = dy;
+    setDragY(dy);
+  }
+
+  function handleHeaderPointerEnd(e: ReactPointerEvent<HTMLDivElement>) {
+    if (dragStartYRef.current === null) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const elapsed = Math.max(1, performance.now() - dragStartTimeRef.current);
+    const dy = lastDragYRef.current;
+    const velocity = dy / elapsed;
+    dragStartYRef.current = null;
+    setDragging(false);
+
+    if (dy > 90 || (dy > 36 && velocity > 0.55)) {
+      setDragDismissed(true);
+      onClose();
+    } else {
+      setDragY(0);
+    }
+  }
+
+  if (!rendered) return null;
+
+  const activePreview = open ? preview : cachedPreview;
   const hasItems = Boolean(cart && cart.items.length > 0);
   const closed = Boolean(cart?.restaurant && !cart.restaurant.is_open);
 
+  const sheetAnimClass = closing
+    ? dragDismissed
+      ? ''
+      : 'animate-cart-sheet-out'
+    : dragInteracted
+      ? ''
+      : 'animate-cart-sheet-in';
+
+  const sheetStyle = dragDismissed
+    ? {
+        transform: 'translateY(100%)',
+        transition: 'transform 220ms cubic-bezier(0.4, 0, 1, 1)',
+      }
+    : dragInteracted && !closing
+      ? {
+          transform: `translateY(${dragY}px)`,
+          transition: dragging ? 'none' : 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }
+      : undefined;
+
+  const backdropStyle =
+    dragging && dragY > 0 ? { opacity: Math.max(0, 1 - dragY / 320) } : undefined;
+
   return (
-    <div className="fixed inset-0 z-40 flex justify-end">
+    <div className="fixed inset-0 z-50 flex items-end justify-center md:z-40 md:items-stretch md:justify-end">
       <div
-        className="absolute inset-0 bg-plum/50 backdrop-blur-[1px]"
+        style={backdropStyle}
+        className={`absolute inset-0 bg-plum/50 backdrop-blur-[1px] ${
+          closing ? 'animate-backdrop-out' : dragging ? '' : 'animate-backdrop-in'
+        }`}
         onClick={onClose}
         aria-hidden="true"
       />
@@ -72,53 +176,68 @@ export function CartDrawer({
         role="dialog"
         aria-modal="true"
         aria-label="Your cart"
-        className="relative z-10 flex h-full w-full max-w-md flex-col bg-surface shadow-2xl"
+        style={sheetStyle}
+        className={`relative z-10 flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-surface shadow-2xl md:h-full md:max-h-none md:max-w-md md:rounded-none ${sheetAnimClass}`}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between bg-plum px-6 py-5 text-cream">
-          <div className="flex items-center gap-3">
-            {preview ? (
-              <ShieldCheck className="h-5 w-5 text-gold" />
-            ) : (
-              <ShoppingBag className="h-5 w-5 text-gold" />
-            )}
-            <div>
-              <h2 className="text-lg font-bold">
-                {preview ? 'Review & Confirm' : 'Your Cart'}
-              </h2>
-              {preview ? (
-                <p className="text-sm text-gold">{preview.restaurant_name}</p>
-              ) : (
-                cart?.restaurant && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onOpenRestaurant(cart.restaurant!.id);
-                      onClose();
-                    }}
-                    className="text-sm text-gold hover:underline"
-                  >
-                    {cart.restaurant.name} ({cart.restaurant.city})
-                  </button>
-                )
-              )}
-            </div>
+        {/* Unified plum header + drag handle (grab & slide down to close on mobile) */}
+        <div
+          onPointerDown={handleHeaderPointerDown}
+          onPointerMove={handleHeaderPointerMove}
+          onPointerUp={handleHeaderPointerEnd}
+          onPointerCancel={handleHeaderPointerEnd}
+          className="cursor-grab touch-none select-none rounded-t-3xl bg-plum px-4 pb-3 pt-2.5 text-cream active:cursor-grabbing md:cursor-auto md:touch-auto md:select-auto md:rounded-none md:px-6 md:py-5"
+        >
+          <div aria-hidden="true" className="mb-2.5 flex justify-center md:hidden">
+            <span className="h-1 w-10 rounded-full bg-white/30" />
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close cart"
-            className="rounded-lg p-1.5 text-cream/80 hover:bg-white/10 hover:text-cream"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5 md:gap-3">
+              {activePreview ? (
+                <ShieldCheck className="h-4 w-4 shrink-0 text-gold md:h-5 md:w-5" />
+              ) : (
+                <ShoppingBag className="h-4 w-4 shrink-0 text-gold md:h-5 md:w-5" />
+              )}
+              <div className="min-w-0">
+                <h2 className="text-base font-bold leading-tight md:text-lg md:leading-normal">
+                  {activePreview ? 'Review & Confirm' : 'Your Cart'}
+                </h2>
+                {activePreview ? (
+                  <p className="truncate text-xs text-gold md:text-sm">
+                    {activePreview.restaurant_name}
+                  </p>
+                ) : (
+                  cart?.restaurant && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenRestaurant(cart.restaurant!.id);
+                        onClose();
+                      }}
+                      className="block max-w-full truncate text-left text-xs text-gold hover:underline md:text-sm"
+                    >
+                      {cart.restaurant.name} ({cart.restaurant.city})
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close cart"
+              className="hidden shrink-0 items-center justify-center rounded-lg p-1.5 text-cream/80 hover:bg-white/10 hover:text-cream md:flex"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Inline Step 2 (Order Preview) or Step 1 (Cart) */}
-        {preview ? (
+        {activePreview ? (
           <OrderPreviewPanel
-            preview={preview}
+            preview={activePreview}
             placing={placing}
             refreshing={previewing}
             onBack={onBackFromPreview}
@@ -128,20 +247,22 @@ export function CartDrawer({
         ) : (
           <>
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto px-4 py-3 md:px-6 md:py-5">
           {!hasItems || !cart ? (
-            <div className="flex h-full flex-col items-center justify-center text-center">
-              <ShoppingBag className="h-12 w-12 text-lavender/60" />
-              <p className="mt-4 text-base font-semibold text-plum">Your cart is empty</p>
-              <p className="mt-1 text-sm text-plum/65">
+            <div className="flex h-full flex-col items-center justify-center py-8 text-center md:py-0">
+              <ShoppingBag className="h-10 w-10 text-lavender/60 md:h-12 md:w-12" />
+              <p className="mt-3 text-sm font-semibold text-plum md:mt-4 md:text-base">
+                Your cart is empty
+              </p>
+              <p className="mt-1 text-xs text-plum/65 md:text-sm">
                 Pick dishes from a restaurant menu to get started.
               </p>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-2.5 md:space-y-4">
               {closed && (
-                <div className="flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900 md:gap-2.5 md:px-4 md:py-3 md:text-sm">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 md:h-4 md:w-4" />
                   <span>
                     This restaurant is currently closed. Clear your cart or try again later.
                   </span>
@@ -149,8 +270,8 @@ export function CartDrawer({
               )}
 
               {cart.requires_high_value_reconfirm && (
-                <div className="flex items-start gap-2.5 rounded-xl border border-gold bg-gold/25 px-4 py-3 text-sm font-medium text-plum">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-plum" />
+                <div className="flex items-start gap-2 rounded-xl border border-gold bg-gold/25 px-3 py-2 text-xs font-medium text-plum md:gap-2.5 md:px-4 md:py-3 md:text-sm">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-plum md:h-4 md:w-4" />
                   <span>
                     Total exceeds {formatINR(2000)}. Explicit re-confirmation will be required at
                     checkout.
@@ -160,39 +281,39 @@ export function CartDrawer({
 
               <ul className="divide-y divide-plum/10">
                 {cart.items.map((item) => (
-                  <li key={item.dish_id} className="py-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-start gap-2.5">
-                        <div className="mt-1">
+                  <li key={item.dish_id} className="py-2.5 md:py-4">
+                    <div className="flex items-start justify-between gap-2.5 md:gap-3">
+                      <div className="flex min-w-0 items-start gap-2 md:gap-2.5">
+                        <div className="mt-0.5 md:mt-1">
                           <VegIndicator type={item.veg_type} />
                         </div>
                         <div className="min-w-0">
-                          <p className="truncate text-base font-semibold text-plum">
+                          <p className="truncate text-sm font-semibold leading-snug text-plum md:text-base md:leading-normal">
                             {item.dish_name}
                           </p>
-                          <p className="text-sm text-plum/65">
+                          <p className="text-xs text-plum/65 md:text-sm">
                             {formatINR(item.unit_price_inr)} each
                             {item.jain_friendly ? ' • Jain' : ''}
                           </p>
                         </div>
                       </div>
-                      <span className="shrink-0 text-base font-bold text-plum">
+                      <span className="shrink-0 text-sm font-bold text-plum md:text-base">
                         {formatINR(item.line_total_inr)}
                       </span>
                     </div>
 
-                    <div className="mt-3 flex items-center justify-between">
-                      <div className="inline-flex items-center gap-1.5 rounded-xl border border-plum/20 bg-cream/60 p-1">
+                    <div className="mt-2 flex items-center justify-between md:mt-3">
+                      <div className="inline-flex items-center gap-0.5 rounded-lg border border-plum/20 bg-cream/60 p-0.5 md:gap-1.5 md:rounded-xl md:p-1">
                         <button
                           type="button"
                           disabled={busy}
                           onClick={() => onUpdateItem(item.dish_id, item.quantity - 1)}
                           aria-label={`Decrease ${item.dish_name}`}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-cream-dark disabled:opacity-50"
+                          className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-cream-dark disabled:opacity-50 md:h-7 md:w-7 md:rounded-lg"
                         >
                           <Minus className="h-3.5 w-3.5" />
                         </button>
-                        <span className="min-w-6 text-center text-sm font-bold text-plum">
+                        <span className="min-w-6 text-center text-xs font-bold text-plum md:text-sm">
                           {item.quantity}
                         </span>
                         <button
@@ -200,7 +321,7 @@ export function CartDrawer({
                           disabled={busy}
                           onClick={() => onUpdateItem(item.dish_id, item.quantity + 1)}
                           aria-label={`Increase ${item.dish_name}`}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-cream-dark disabled:opacity-50"
+                          className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-cream-dark disabled:opacity-50 md:h-7 md:w-7 md:rounded-lg"
                         >
                           <Plus className="h-3.5 w-3.5" />
                         </button>
@@ -210,7 +331,7 @@ export function CartDrawer({
                         type="button"
                         disabled={busy}
                         onClick={() => onRemoveItem(item.dish_id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-rose-800 hover:bg-rose-50 disabled:opacity-50"
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-rose-800 hover:bg-rose-50 disabled:opacity-50 md:min-h-0 md:gap-1.5 md:px-2.5 md:py-1.5 md:text-sm"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         Remove
@@ -225,7 +346,7 @@ export function CartDrawer({
                   type="button"
                   disabled={busy}
                   onClick={onClearCart}
-                  className="text-sm font-semibold text-plum/65 hover:text-rose-800 hover:underline disabled:opacity-50"
+                  className="inline-flex min-h-[32px] items-center rounded-lg px-2 text-xs font-semibold text-plum/65 hover:text-rose-800 hover:underline disabled:opacity-50 md:min-h-0 md:px-0 md:text-sm"
                 >
                   Clear cart
                 </button>
@@ -236,8 +357,8 @@ export function CartDrawer({
 
         {/* Footer totals */}
         {hasItems && cart && (
-          <div className="border-t border-plum/15 bg-cream/60 px-6 py-5">
-            <div className="space-y-2 text-sm text-plum/80">
+          <div className="border-t border-plum/15 bg-cream/60 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 md:px-6 md:py-5">
+            <div className="space-y-1.5 text-xs text-plum/80 md:space-y-2 md:text-sm">
               <div className="flex justify-between">
                 <span>Subtotal</span>
                 <span className="font-medium text-plum">{formatINR(cart.subtotal_inr)}</span>
@@ -254,13 +375,13 @@ export function CartDrawer({
                   <span className="font-medium text-plum">{formatINR(cart.tax_inr)}</span>
                 </div>
               )}
-              <div className="flex items-center justify-between border-t border-plum/15 pt-2.5 text-base font-bold text-plum">
+              <div className="flex items-center justify-between border-t border-plum/15 pt-2 text-sm font-bold text-plum md:pt-2.5 md:text-base">
                 <span>Total</span>
                 <span>{formatINR(cart.total_inr)}</span>
               </div>
               {cart.eta_minutes !== null && (
-                <div className="flex items-center gap-1.5 pt-1 text-xs text-plum/70">
-                  <Clock className="h-3.5 w-3.5 text-royal" />
+                <div className="flex items-center gap-1.5 pt-0.5 text-[11px] text-plum/70 md:pt-1 md:text-xs">
+                  <Clock className="h-3 w-3 text-royal md:h-3.5 md:w-3.5" />
                   <span>Estimated delivery: {cart.eta_minutes} min</span>
                 </div>
               )}
@@ -270,7 +391,7 @@ export function CartDrawer({
               type="button"
               disabled={busy || previewing || closed}
               onClick={onPreviewOrder}
-              className="mt-4 w-full rounded-xl bg-royal px-5 py-3 text-base font-semibold text-cream shadow-md shadow-royal/20 transition hover:bg-plum disabled:cursor-not-allowed disabled:opacity-55"
+              className="mt-3 min-h-[42px] w-full rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-cream shadow-md shadow-royal/20 transition hover:bg-plum disabled:cursor-not-allowed disabled:opacity-55 md:mt-4 md:min-h-0 md:px-5 md:py-3 md:text-base"
             >
               {previewing ? 'Preparing review...' : 'Review Order'}
             </button>

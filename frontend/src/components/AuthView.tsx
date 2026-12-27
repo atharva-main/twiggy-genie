@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Sparkles, ShieldCheck, ArrowRight } from 'lucide-react';
+import { ShieldCheck, ArrowRight } from 'lucide-react';
 import { api } from '../api';
 import { formatErrorMessage } from '../errors';
 import { CITIES, DIETS, type Diet, type User } from '../types';
@@ -72,20 +72,19 @@ export function AuthView({ onAuthenticated, sessionMessage }: AuthViewProps) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-cream px-4 py-12">
+    <div className="flex min-h-screen items-center justify-center bg-food-watermark px-4 py-12">
       <div className="w-full max-w-xl overflow-hidden rounded-3xl border border-plum/15 bg-surface shadow-xl shadow-plum/10">
         {/* Header */}
         <div className="bg-plum px-7 py-7 text-cream">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gold text-plum shadow-sm">
-              <Sparkles className="h-6 w-6" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">Twiggy Genie</h1>
-              <p className="mt-0.5 text-sm text-cream/75">
-                Safe, rule-enforced food delivery
-              </p>
-            </div>
+          <div className="flex flex-col items-start gap-2">
+            <img
+              src="/brand/svg/logo-horizontal-on-dark.svg"
+              alt="Twiggy Genie"
+              className="h-11 w-auto"
+            />
+            <p className="text-sm text-cream/75">
+              Safe, rule-enforced food delivery
+            </p>
           </div>
 
           <div className="mt-6 grid grid-cols-3 gap-1.5 rounded-xl bg-white/10 p-1 text-sm font-semibold">

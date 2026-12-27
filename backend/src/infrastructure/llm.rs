@@ -1,10 +1,12 @@
-//! OpenAI-compatible HTTP/SSE client (works with Google AI Studio Gemini, OpenAI, Groq, OpenRouter).
+//! OpenAI-compatible HTTP/SSE client (works with Google AI Studio Gemini, xAI/Grok, Groq, OpenRouter, OpenAI).
 //!
-//! Preserves provider-specific `extra_content` on streamed tool calls so Gemini's
-//! `extra_content.google.thought_signature` survives across multi-turn tool calling.
+//! Supports ordered failover across multiple API key/provider slots (`LLM_API_KEY_1..N`) with
+//! simple in-memory cooldowns and strips Gemini-only `extra_content` when failing over to
+//! non-Gemini providers. Preserves `extra_content.google.thought_signature` for Gemini turns.
 
 use std::collections::{BTreeMap, HashMap};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -16,12 +18,13 @@ use uuid::Uuid;
 use crate::application::ports::{LlmChatRequest, LlmChatResponse, LlmClient, LlmMessage, LlmUsage};
 use crate::domain::chat::{ToolCall, ToolCallFunction};
 use crate::domain::errors::DomainError;
-use crate::infrastructure::config::LlmConfig;
+use crate::infrastructure::config::{LlmConfig, LlmProviderConfig};
 
 #[derive(Clone)]
 pub struct OpenAiCompatClient {
     http: Client,
     config: LlmConfig,
+    cooldowns: Arc<Mutex<Vec<Option<Instant>>>>,
 }
 
 impl OpenAiCompatClient {
@@ -31,38 +34,112 @@ impl OpenAiCompatClient {
             .timeout(Duration::from_secs(config.timeout_secs.max(10)))
             .build()
             .map_err(|e| DomainError::internal(format!("Failed to build HTTP client: {e}")))?;
-        Ok(Self { http, config })
-    }
-
-    fn endpoint(&self) -> String {
-        format!("{}/chat/completions", self.config.base_url)
-    }
-
-    fn require_api_key(&self) -> Result<&str, DomainError> {
-        self.config.api_key.as_deref().ok_or_else(|| {
-            DomainError::unavailable(
-                "LLM_NOT_CONFIGURED",
-                "Genie isn't available right now because the AI service isn't configured.",
-            )
+        let slot_count = config.providers.len();
+        Ok(Self {
+            http,
+            config,
+            cooldowns: Arc::new(Mutex::new(vec![None; slot_count])),
         })
     }
 
+    fn endpoint_for(provider: &LlmProviderConfig) -> String {
+        format!("{}/chat/completions", provider.base_url)
+    }
+
     fn redact(&self, text: &str) -> String {
-        match self.config.api_key.as_deref() {
-            Some(key) if !key.is_empty() => text.replace(key, "<redacted>"),
-            _ => text.to_string(),
+        let mut out = text.to_string();
+        for provider in &self.config.providers {
+            if !provider.api_key.is_empty() {
+                out = out.replace(&provider.api_key, "<redacted>");
+            }
         }
+        out
+    }
+
+    /// Returns provider indices in priority order, deferring cooled-down slots unless all are cooling.
+    fn provider_order(&self) -> Vec<usize> {
+        let now = Instant::now();
+        let mut cooldowns = self
+            .cooldowns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut ready = Vec::new();
+        for (idx, until) in cooldowns.iter_mut().enumerate() {
+            if let Some(deadline) = *until
+                && now >= deadline
+            {
+                *until = None;
+            }
+            if until.is_none() {
+                ready.push(idx);
+            }
+        }
+        if ready.is_empty() {
+            (0..self.config.providers.len()).collect()
+        } else {
+            ready
+        }
+    }
+
+    fn record_cooldown(&self, idx: usize, err: &DomainError) {
+        let Some(duration) = cooldown_for_error(err) else {
+            return;
+        };
+        let mut cooldowns = self
+            .cooldowns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(slot) = cooldowns.get_mut(idx) {
+            *slot = Some(Instant::now() + duration);
+        }
+    }
+
+    fn clear_cooldown(&self, idx: usize) {
+        let mut cooldowns = self
+            .cooldowns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(slot) = cooldowns.get_mut(idx) {
+            *slot = None;
+        }
+    }
+}
+
+/// Returns true only for Google Gemini's OpenAI-compatible endpoint, which requires echoing
+/// `extra_content.google.thought_signature` on tool calls.
+pub fn should_include_extra_content(base_url: &str) -> bool {
+    base_url
+        .to_ascii_lowercase()
+        .contains("generativelanguage.googleapis.com")
+}
+
+fn should_failover(err: &DomainError) -> bool {
+    !matches!(err.code(), "LLM_CANCELLED" | "LLM_CONTEXT_TOO_LARGE")
+}
+
+fn cooldown_for_error(err: &DomainError) -> Option<Duration> {
+    match err.code() {
+        "LLM_AUTH_ERROR" | "LLM_MODEL_NOT_FOUND" => Some(Duration::from_secs(600)),
+        "LLM_RATE_LIMITED" => Some(Duration::from_secs(
+            err.retry_after_secs().unwrap_or(60).clamp(5, 300),
+        )),
+        "LLM_OVERLOADED" => Some(Duration::from_secs(15)),
+        _ => None,
     }
 }
 
 #[async_trait]
 impl LlmClient for OpenAiCompatClient {
     fn is_configured(&self) -> bool {
-        self.config.api_key.is_some()
+        !self.config.providers.is_empty()
     }
 
     fn model_name(&self) -> &str {
-        &self.config.model
+        self.config
+            .providers
+            .first()
+            .map(|p| p.model.as_str())
+            .unwrap_or("unconfigured")
     }
 
     async fn stream_chat(
@@ -71,155 +148,228 @@ impl LlmClient for OpenAiCompatClient {
         delta_tx: mpsc::UnboundedSender<String>,
         mut cancel_rx: watch::Receiver<bool>,
     ) -> Result<LlmChatResponse, DomainError> {
-        let api_key = self.require_api_key()?;
-        let messages = request
-            .messages
-            .iter()
-            .map(encode_message)
-            .collect::<Vec<_>>();
-
-        let mut body = json!({
-            "model": self.config.model,
-            "messages": messages,
-            "stream": true,
-            "stream_options": { "include_usage": true }
-        });
-        if !request.tools.is_empty()
-            && let Some(obj) = body.as_object_mut()
-        {
-            obj.insert("tools".to_string(), Value::Array(request.tools));
-            obj.insert("tool_choice".to_string(), json!("auto"));
+        if self.config.providers.is_empty() {
+            return Err(DomainError::unavailable(
+                "LLM_NOT_CONFIGURED",
+                "Genie isn't available right now because the AI service isn't configured.",
+            ));
         }
 
-        let max_attempts = 3usize;
-        let mut response = None;
-        for attempt in 0..max_attempts {
-            let res = tokio::select! {
-                changed = wait_for_cancel(&mut cancel_rx) => {
-                    if changed {
-                        return Ok(cancelled_response());
-                    }
-                    return Err(DomainError::unavailable("LLM_CANCELLED", "Request cancelled."));
-                }
-                res = self.http
-                    .post(self.endpoint())
-                    .bearer_auth(api_key)
-                    .json(&body)
-                    .send() => {
-                        res.map_err(|e| {
-                            let msg = self.redact(&e.to_string());
-                            tracing::error!(
-                                error = %msg,
-                                timeout = e.is_timeout(),
-                                connect = e.is_connect(),
-                                "LLM HTTP request failed"
-                            );
-                            classify_reqwest_error(&e)
-                        })?
-                    }
-            };
+        let order = self.provider_order();
+        let mut last_err: Option<DomainError> = None;
 
-            let status = res.status();
-            if status.is_success() {
-                response = Some(res);
+        for (pos, &idx) in order.iter().enumerate() {
+            let provider = &self.config.providers[idx];
+            let has_fallback = pos + 1 < order.len();
+            let include_extra = should_include_extra_content(&provider.base_url);
+            let messages = request
+                .messages
+                .iter()
+                .map(|m| encode_message(m, include_extra))
+                .collect::<Vec<_>>();
+
+            let mut body = json!({
+                "model": provider.model,
+                "messages": messages,
+                "stream": true,
+                "stream_options": { "include_usage": true }
+            });
+            if !request.tools.is_empty()
+                && let Some(obj) = body.as_object_mut()
+            {
+                obj.insert("tools".to_string(), Value::Array(request.tools.clone()));
+                obj.insert("tool_choice".to_string(), json!("auto"));
+            }
+
+            let max_attempts = if has_fallback { 1usize } else { 3usize };
+            let mut response = None;
+            let mut provider_err: Option<DomainError> = None;
+
+            for attempt in 0..max_attempts {
+                let send_res = tokio::select! {
+                    changed = wait_for_cancel(&mut cancel_rx) => {
+                        if changed {
+                            return Ok(cancelled_response());
+                        }
+                        return Err(DomainError::unavailable("LLM_CANCELLED", "Request cancelled."));
+                    }
+                    res = self.http
+                        .post(Self::endpoint_for(provider))
+                        .bearer_auth(&provider.api_key)
+                        .json(&body)
+                        .send() => res,
+                };
+
+                let res = match send_res {
+                    Ok(r) => r,
+                    Err(e) => {
+                        let msg = self.redact(&e.to_string());
+                        tracing::warn!(
+                            provider = %provider.name,
+                            model = %provider.model,
+                            error = %msg,
+                            timeout = e.is_timeout(),
+                            connect = e.is_connect(),
+                            "LLM HTTP request failed"
+                        );
+                        provider_err = Some(classify_reqwest_error(&e));
+                        break;
+                    }
+                };
+
+                let status = res.status();
+                if status.is_success() {
+                    response = Some(res);
+                    break;
+                }
+
+                let retry_after = parse_retry_after(
+                    res.headers()
+                        .get(reqwest::header::RETRY_AFTER)
+                        .and_then(|v| v.to_str().ok()),
+                );
+                let err_body = res.text().await.unwrap_or_default();
+                let safe_body = self.redact(&err_body);
+                let snippet: String = safe_body.chars().take(500).collect();
+
+                let err = classify_http_error(status, &safe_body, retry_after, &provider.model);
+                let lower = safe_body.to_ascii_lowercase();
+                let can_retry = attempt + 1 < max_attempts
+                    && matches!(status.as_u16(), 429 | 503 | 529)
+                    && !lower.contains("billing");
+
+                if can_retry {
+                    let wait_secs = retry_after.unwrap_or(2 * (attempt as u64 + 1)).min(8);
+                    tracing::warn!(
+                        provider = %provider.name,
+                        status = %status,
+                        attempt = attempt + 1,
+                        wait_secs = wait_secs,
+                        model = %provider.model,
+                        "transient LLM error; retrying"
+                    );
+                    tokio::select! {
+                        _ = wait_for_cancel(&mut cancel_rx) => {
+                            return Ok(cancelled_response());
+                        }
+                        _ = tokio::time::sleep(Duration::from_secs(wait_secs)) => {}
+                    }
+                    continue;
+                }
+
+                tracing::warn!(
+                    provider = %provider.name,
+                    status = %status,
+                    model = %provider.model,
+                    retry_after_secs = ?retry_after,
+                    body = %snippet,
+                    "LLM API returned error status"
+                );
+                provider_err = Some(err);
                 break;
             }
 
-            let retry_after = parse_retry_after(
-                res.headers()
-                    .get(reqwest::header::RETRY_AFTER)
-                    .and_then(|v| v.to_str().ok()),
-            );
-            let err_body = res.text().await.unwrap_or_default();
-            let safe_body = self.redact(&err_body);
-            let snippet: String = safe_body.chars().take(500).collect();
-
-            let err = classify_http_error(status, &safe_body, retry_after, &self.config.model);
-            let lower = safe_body.to_ascii_lowercase();
-            let can_retry = attempt + 1 < max_attempts
-                && matches!(status.as_u16(), 429 | 503 | 529)
-                && !lower.contains("billing");
-
-            if can_retry {
-                let wait_secs = retry_after.unwrap_or(2 * (attempt as u64 + 1)).min(8);
-                tracing::warn!(
-                    status = %status,
-                    attempt = attempt + 1,
-                    wait_secs = wait_secs,
-                    model = %self.config.model,
-                    "transient LLM error; retrying"
-                );
-                tokio::select! {
-                    _ = wait_for_cancel(&mut cancel_rx) => {
-                        return Ok(cancelled_response());
-                    }
-                    _ = tokio::time::sleep(Duration::from_secs(wait_secs)) => {}
+            let Some(response) = response else {
+                let err = provider_err.unwrap_or_else(|| {
+                    DomainError::unavailable(
+                        "LLM_OVERLOADED",
+                        "The AI service is busy right now. Please try again in a few seconds.",
+                    )
+                });
+                self.record_cooldown(idx, &err);
+                if has_fallback && should_failover(&err) {
+                    tracing::warn!(
+                        provider = %provider.name,
+                        code = err.code(),
+                        "failing over to next configured LLM provider"
+                    );
+                    last_err = Some(err);
+                    continue;
                 }
+                return Err(err);
+            };
+
+            let mut stream = response.bytes_stream();
+            let mut accumulator = StreamAccumulator::default();
+            let mut buffer = String::new();
+
+            let err = loop {
+                let next_chunk = tokio::select! {
+                    _ = wait_for_cancel(&mut cancel_rx) => {
+                        self.clear_cooldown(idx);
+                        return Ok(accumulator.finish(true, Some(provider.model.clone())));
+                    }
+                    chunk = stream.next() => chunk,
+                };
+
+                match next_chunk {
+                    Some(Ok(bytes)) => {
+                        let piece = String::from_utf8_lossy(&bytes);
+                        buffer.push_str(&piece);
+                        match process_sse_buffer(&mut buffer, &mut accumulator, &delta_tx) {
+                            Ok(true) => {
+                                self.clear_cooldown(idx);
+                                return Ok(accumulator.finish(false, Some(provider.model.clone())));
+                            }
+                            Ok(false) => {}
+                            Err(err) => break err,
+                        }
+                    }
+                    Some(Err(err)) => {
+                        let msg = self.redact(&err.to_string());
+                        tracing::error!(
+                            provider = %provider.name,
+                            error = %msg,
+                            timeout = err.is_timeout(),
+                            "LLM SSE stream read error"
+                        );
+                        break if err.is_timeout() {
+                            DomainError::gateway_timeout(
+                                "LLM_TIMEOUT",
+                                "Genie took too long to finish replying. Please try again.",
+                            )
+                        } else {
+                            DomainError::bad_gateway(
+                                "LLM_STREAM_ERROR",
+                                "Connection interrupted while Genie was responding. Please try again.",
+                            )
+                        };
+                    }
+                    None => {
+                        if !buffer.trim().is_empty() {
+                            buffer.push('\n');
+                            if let Err(err) =
+                                process_sse_buffer(&mut buffer, &mut accumulator, &delta_tx)
+                            {
+                                break err;
+                            }
+                        }
+                        self.clear_cooldown(idx);
+                        return Ok(accumulator.finish(false, Some(provider.model.clone())));
+                    }
+                }
+            };
+
+            self.record_cooldown(idx, &err);
+            // Safe to fail over only when no text or tool call output has been emitted yet.
+            if has_fallback && !accumulator.has_output() && should_failover(&err) {
+                tracing::warn!(
+                    provider = %provider.name,
+                    code = err.code(),
+                    "pre-output SSE error; failing over to next LLM provider"
+                );
+                last_err = Some(err);
                 continue;
             }
-
-            tracing::error!(
-                status = %status,
-                model = %self.config.model,
-                retry_after_secs = ?retry_after,
-                body = %snippet,
-                "LLM API returned error status"
-            );
             return Err(err);
         }
 
-        let response = response.ok_or_else(|| {
+        Err(last_err.unwrap_or_else(|| {
             DomainError::unavailable(
                 "LLM_OVERLOADED",
                 "The AI service is busy right now. Please try again in a few seconds.",
             )
-        })?;
-
-        let mut stream = response.bytes_stream();
-        let mut accumulator = StreamAccumulator::default();
-        let mut buffer = String::new();
-
-        loop {
-            let next_chunk = tokio::select! {
-                _ = wait_for_cancel(&mut cancel_rx) => {
-                    return Ok(accumulator.finish(true));
-                }
-                chunk = stream.next() => chunk,
-            };
-
-            match next_chunk {
-                Some(Ok(bytes)) => {
-                    let piece = String::from_utf8_lossy(&bytes);
-                    buffer.push_str(&piece);
-                    if process_sse_buffer(&mut buffer, &mut accumulator, &delta_tx)? {
-                        return Ok(accumulator.finish(false));
-                    }
-                }
-                Some(Err(err)) => {
-                    let msg = self.redact(&err.to_string());
-                    tracing::error!(error = %msg, timeout = err.is_timeout(), "LLM SSE stream read error");
-                    return if err.is_timeout() {
-                        Err(DomainError::gateway_timeout(
-                            "LLM_TIMEOUT",
-                            "Genie took too long to finish replying. Please try again.",
-                        ))
-                    } else {
-                        Err(DomainError::bad_gateway(
-                            "LLM_STREAM_ERROR",
-                            "Connection interrupted while Genie was responding. Please try again.",
-                        ))
-                    };
-                }
-                None => {
-                    // Flush any trailing line if the server closed without a final newline.
-                    if !buffer.trim().is_empty() {
-                        buffer.push('\n');
-                        let _ = process_sse_buffer(&mut buffer, &mut accumulator, &delta_tx)?;
-                    }
-                    return Ok(accumulator.finish(false));
-                }
-            }
-        }
+        }))
     }
 
     async fn generate_title(
@@ -227,77 +377,124 @@ impl LlmClient for OpenAiCompatClient {
         user_message: &str,
         assistant_reply: &str,
     ) -> Result<String, DomainError> {
-        let api_key = self.require_api_key()?;
-        let user_excerpt: String = user_message.chars().take(500).collect();
-        let reply_excerpt: String = assistant_reply.chars().take(500).collect();
-
-        let body = json!({
-            "model": self.config.title_model,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": "Write a concise 3 to 6 word title for this food delivery chat. Return only the plain title with no quotes, punctuation at the end, or extra text."
-                },
-                {
-                    "role": "user",
-                    "content": format!("User: {user_excerpt}\nAssistant: {reply_excerpt}")
-                }
-            ],
-            "temperature": 0.3,
-            "max_tokens": 32,
-            "stream": false
-        });
-
-        let response = tokio::time::timeout(
-            Duration::from_secs(10),
-            self.http
-                .post(self.endpoint())
-                .bearer_auth(api_key)
-                .json(&body)
-                .send(),
-        )
-        .await
-        .map_err(|_| DomainError::unavailable("LLM_TIMEOUT", "Title generation timed out."))?
-        .map_err(|e| {
-            tracing::warn!(error = %self.redact(&e.to_string()), "title generation request failed");
-            DomainError::unavailable("LLM_ERROR", "Title generation request failed.")
-        })?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let retry_after = parse_retry_after(
-                response
-                    .headers()
-                    .get(reqwest::header::RETRY_AFTER)
-                    .and_then(|v| v.to_str().ok()),
-            );
-            let err_body = response.text().await.unwrap_or_default();
-            let safe_body = self.redact(&err_body);
-            tracing::warn!(
-                status = %status,
-                model = %self.config.title_model,
-                body = %safe_body.chars().take(300).collect::<String>(),
-                "title generation returned error status"
-            );
-            return Err(classify_http_error(
-                status,
-                &safe_body,
-                retry_after,
-                &self.config.title_model,
+        if self.config.providers.is_empty() {
+            return Err(DomainError::unavailable(
+                "LLM_NOT_CONFIGURED",
+                "Genie isn't available right now because the AI service isn't configured.",
             ));
         }
 
-        let payload: Value = response
-            .json()
-            .await
-            .map_err(|_| DomainError::unavailable("LLM_ERROR", "Invalid title JSON response."))?;
+        let user_excerpt: String = user_message.chars().take(500).collect();
+        let reply_excerpt: String = assistant_reply.chars().take(500).collect();
+        let order = self.provider_order();
+        let mut last_err: Option<DomainError> = None;
 
-        let content = payload
-            .pointer("/choices/0/message/content")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        Ok(content)
+        for (pos, &idx) in order.iter().enumerate() {
+            let provider = &self.config.providers[idx];
+            let has_fallback = pos + 1 < order.len();
+            let body = json!({
+                "model": provider.title_model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": "Write a concise 3 to 6 word title for this food delivery chat. Return only the plain title with no quotes, punctuation at the end, or extra text."
+                    },
+                    {
+                        "role": "user",
+                        "content": format!("User: {user_excerpt}\nAssistant: {reply_excerpt}")
+                    }
+                ],
+                "temperature": 0.3,
+                "max_tokens": 32,
+                "stream": false
+            });
+
+            let send_res = tokio::time::timeout(
+                Duration::from_secs(10),
+                self.http
+                    .post(Self::endpoint_for(provider))
+                    .bearer_auth(&provider.api_key)
+                    .json(&body)
+                    .send(),
+            )
+            .await;
+
+            let response = match send_res {
+                Ok(Ok(r)) => r,
+                Ok(Err(e)) => {
+                    tracing::warn!(
+                        provider = %provider.name,
+                        error = %self.redact(&e.to_string()),
+                        "title generation request failed"
+                    );
+                    let err = classify_reqwest_error(&e);
+                    last_err = Some(err);
+                    if has_fallback {
+                        continue;
+                    }
+                    return Err(last_err.unwrap());
+                }
+                Err(_) => {
+                    let err =
+                        DomainError::unavailable("LLM_TIMEOUT", "Title generation timed out.");
+                    last_err = Some(err);
+                    if has_fallback {
+                        continue;
+                    }
+                    return Err(last_err.unwrap());
+                }
+            };
+
+            if !response.status().is_success() {
+                let status = response.status();
+                let retry_after = parse_retry_after(
+                    response
+                        .headers()
+                        .get(reqwest::header::RETRY_AFTER)
+                        .and_then(|v| v.to_str().ok()),
+                );
+                let err_body = response.text().await.unwrap_or_default();
+                let safe_body = self.redact(&err_body);
+                tracing::warn!(
+                    provider = %provider.name,
+                    status = %status,
+                    model = %provider.title_model,
+                    body = %safe_body.chars().take(300).collect::<String>(),
+                    "title generation returned error status"
+                );
+                let err =
+                    classify_http_error(status, &safe_body, retry_after, &provider.title_model);
+                self.record_cooldown(idx, &err);
+                if has_fallback && should_failover(&err) {
+                    last_err = Some(err);
+                    continue;
+                }
+                return Err(err);
+            }
+
+            let payload: Value = match response.json().await {
+                Ok(v) => v,
+                Err(_) => {
+                    let err = DomainError::unavailable("LLM_ERROR", "Invalid title JSON response.");
+                    if has_fallback {
+                        last_err = Some(err);
+                        continue;
+                    }
+                    return Err(err);
+                }
+            };
+
+            self.clear_cooldown(idx);
+            let content = payload
+                .pointer("/choices/0/message/content")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            return Ok(content);
+        }
+
+        Err(last_err
+            .unwrap_or_else(|| DomainError::unavailable("LLM_ERROR", "Title generation failed.")))
     }
 }
 
@@ -313,7 +510,7 @@ async fn wait_for_cancel(cancel_rx: &mut watch::Receiver<bool>) -> bool {
     false
 }
 
-fn encode_message(msg: &LlmMessage) -> Value {
+pub fn encode_message(msg: &LlmMessage, include_extra_content: bool) -> Value {
     let mut obj = serde_json::Map::new();
     obj.insert("role".to_string(), json!(msg.role));
 
@@ -346,7 +543,7 @@ fn encode_message(msg: &LlmMessage) -> Value {
                         "arguments": tc.function.arguments
                     }),
                 );
-                if let Some(extra) = &tc.extra_content {
+                if include_extra_content && let Some(extra) = &tc.extra_content {
                     call.insert("extra_content".to_string(), extra.clone());
                 }
                 Value::Object(call)
@@ -493,7 +690,11 @@ impl StreamAccumulator {
         }
     }
 
-    pub fn finish(self, cancelled: bool) -> LlmChatResponse {
+    pub fn has_output(&self) -> bool {
+        !self.content.is_empty() || !self.tool_calls.is_empty()
+    }
+
+    pub fn finish(self, cancelled: bool, model: Option<String>) -> LlmChatResponse {
         let tool_calls = self
             .tool_calls
             .into_iter()
@@ -533,6 +734,7 @@ impl StreamAccumulator {
             finish_reason,
             usage: self.usage,
             cancelled,
+            model,
         }
     }
 }
@@ -591,6 +793,7 @@ fn cancelled_response() -> LlmChatResponse {
         finish_reason: "cancelled".to_string(),
         usage: LlmUsage::default(),
         cancelled: true,
+        model: None,
     }
 }
 
@@ -671,7 +874,16 @@ pub fn classify_http_error(
             ),
         ),
         400 => {
-            if lower.contains("model")
+            if lower.contains("incorrect api key")
+                || lower.contains("invalid api key")
+                || lower.contains("invalid_api_key")
+                || lower.contains("unauthorized")
+            {
+                DomainError::bad_gateway(
+                    "LLM_AUTH_ERROR",
+                    "Genie is temporarily unavailable because of an AI configuration issue.",
+                )
+            } else if lower.contains("model")
                 || lower.contains("deprecated")
                 || lower.contains("no longer available")
             {

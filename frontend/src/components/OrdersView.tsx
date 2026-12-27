@@ -77,16 +77,16 @@ export function OrdersView({
 
   if (loading && orders.length === 0) {
     return (
-      <div className="h-72 animate-pulse rounded-2xl border border-plum/10 bg-surface p-6" />
+      <div className="h-48 animate-pulse rounded-2xl border border-plum/10 bg-surface p-4 md:h-72 md:p-6" />
     );
   }
 
   if (orders.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-plum/25 bg-surface px-6 py-20 text-center">
-        <Package className="h-12 w-12 text-lavender" />
-        <p className="mt-4 text-base font-semibold text-plum">No orders yet</p>
-        <p className="mt-1 text-sm text-plum/65">
+      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-plum/25 bg-surface px-4 py-12 text-center md:px-6 md:py-20">
+        <Package className="h-9 w-9 text-lavender md:h-12 md:w-12" />
+        <p className="mt-3 text-sm font-semibold text-plum md:mt-4 md:text-base">No orders yet</p>
+        <p className="mt-1 text-xs text-plum/65 md:text-sm">
           Place an order from a restaurant menu or Genie chat to track it live here.
         </p>
       </div>
@@ -98,14 +98,14 @@ export function OrdersView({
     : -1;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-bold text-plum">Orders</h1>
+    <div className="space-y-4 md:space-y-6">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 md:gap-3">
+          <h1 className="text-lg font-bold text-plum md:text-2xl">Orders</h1>
           {hasLiveOrders && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-gold/30 px-3 py-1 text-xs font-semibold text-plum">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-gold/30 px-2.5 py-0.5 text-[11px] font-semibold text-plum md:gap-1.5 md:px-3 md:py-1 md:text-xs">
               <span
-                className={`h-2 w-2 rounded-full ${
+                className={`h-1.5 w-1.5 rounded-full md:h-2 md:w-2 ${
                   liveConnected ? 'animate-pulse bg-emerald-600' : 'bg-royal'
                 }`}
               />
@@ -117,16 +117,16 @@ export function OrdersView({
         <button
           type="button"
           onClick={() => void onRefresh()}
-          className="inline-flex items-center gap-2 rounded-xl border border-plum/20 bg-surface px-4 py-2 text-sm font-semibold text-plum hover:border-lavender hover:bg-cream-dark/40"
+          className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-plum/20 bg-surface px-2.5 py-1 text-xs font-semibold text-plum hover:border-lavender hover:bg-cream-dark/40 md:min-h-0 md:gap-2 md:rounded-xl md:px-4 md:py-2 md:text-sm"
         >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 md:h-4 md:w-4 ${loading ? 'animate-spin' : ''}`} />
           Refresh
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-3.5 md:gap-6 lg:grid-cols-12">
         {/* Orders list */}
-        <div className="space-y-3 lg:col-span-5">
+        <div className="space-y-2 md:space-y-3 lg:col-span-5">
           {orders.map((order) => {
             const selected = activeOrder?.id === order.id;
             const totalItems = order.items.reduce((sum, i) => sum + i.quantity, 0);
@@ -135,17 +135,19 @@ export function OrdersView({
                 key={order.id}
                 type="button"
                 onClick={() => onSelectOrder(order.id)}
-                className={`w-full rounded-2xl border p-5 text-left transition ${
+                className={`w-full rounded-2xl border p-3.5 text-left transition md:p-5 ${
                   selected
                     ? 'border-royal bg-plum text-cream shadow-md shadow-plum/15'
                     : 'border-plum/12 bg-surface text-plum hover:border-lavender'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-base font-bold">{order.restaurant_name}</div>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold md:text-base">
+                      {order.restaurant_name}
+                    </div>
                     <div
-                      className={`mt-1 font-mono text-xs ${
+                      className={`mt-0.5 truncate font-mono text-[11px] md:mt-1 md:text-xs ${
                         selected ? 'text-cream/65' : 'text-plum/55'
                       }`}
                     >
@@ -153,11 +155,13 @@ export function OrdersView({
                       {new Date(order.placed_at).toLocaleString()}
                     </div>
                   </div>
-                  <StatusPill status={order.status} />
+                  <div className="shrink-0">
+                    <StatusPill status={order.status} />
+                  </div>
                 </div>
 
                 <div
-                  className={`mt-4 flex items-center justify-between text-sm ${
+                  className={`mt-2.5 flex items-center justify-between text-xs md:mt-4 md:text-sm ${
                     selected ? 'text-cream/85' : 'text-plum/75'
                   }`}
                 >
@@ -175,23 +179,25 @@ export function OrdersView({
 
         {/* Selected order detail */}
         {activeOrder && (
-          <div className="space-y-5 rounded-2xl border border-plum/12 bg-surface p-6 shadow-sm lg:col-span-7">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-plum/10 pb-4">
-              <div>
-                <h2 className="text-xl font-bold text-plum">
+          <div className="space-y-4 rounded-2xl border border-plum/12 bg-surface p-4 shadow-sm md:space-y-5 md:p-6 lg:col-span-7">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-plum/10 pb-3 md:gap-3 md:pb-4">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-plum md:text-xl">
                   {activeOrder.restaurant_name}
                 </h2>
-                <p className="mt-1 font-mono text-xs text-plum/60">
+                <p className="mt-0.5 break-all font-mono text-[11px] text-plum/60 md:mt-1 md:text-xs">
                   Order ID: {activeOrder.id}
                 </p>
               </div>
-              <StatusPill status={activeOrder.status} />
+              <div className="shrink-0">
+                <StatusPill status={activeOrder.status} />
+              </div>
             </div>
 
             {/* Stepper */}
             {activeOrder.status === 'CANCELLED' ? (
-              <div className="flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3.5 text-sm text-rose-900">
-                <Ban className="mt-0.5 h-5 w-5 shrink-0" />
+              <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2.5 text-xs text-rose-900 md:gap-2.5 md:px-4 md:py-3.5 md:text-sm">
+                <Ban className="mt-0.5 h-4 w-4 shrink-0 md:h-5 md:w-5" />
                 <div>
                   <div className="font-semibold">Order cancelled</div>
                   {activeOrder.cancel_reason && (
@@ -202,14 +208,14 @@ export function OrdersView({
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-5 gap-1 md:gap-2">
                 {ORDER_STEPS.map((step, idx) => {
                   const done = idx <= currentStepIndex;
                   const current = idx === currentStepIndex;
                   return (
-                    <div key={step} className="space-y-2 text-center">
+                    <div key={step} className="min-w-0 space-y-1.5 text-center md:space-y-2">
                       <div
-                        className={`h-2.5 rounded-full transition ${
+                        className={`h-1.5 rounded-full transition md:h-2.5 ${
                           current
                             ? 'bg-gold'
                             : done
@@ -218,7 +224,7 @@ export function OrdersView({
                         }`}
                       />
                       <div
-                        className={`text-xs font-semibold leading-tight ${
+                        className={`break-words text-[9px] font-semibold leading-tight md:text-xs ${
                           done ? 'text-plum' : 'text-plum/45'
                         }`}
                       >
@@ -231,42 +237,42 @@ export function OrdersView({
             )}
 
             {/* Meta */}
-            <div className="grid grid-cols-1 gap-3 rounded-xl bg-cream/60 px-4 py-3 text-sm text-plum/85 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 rounded-xl bg-cream/60 px-3 py-2.5 text-xs text-plum/85 sm:grid-cols-2 md:gap-3 md:px-4 md:py-3 md:text-sm">
               <div className="flex items-start gap-2">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-royal" />
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-royal md:h-4 md:w-4" />
                 <span>{activeOrder.delivery_address}</span>
               </div>
               <div className="flex items-center gap-2">
-                <Clock className="h-4 w-4 shrink-0 text-royal" />
+                <Clock className="h-3.5 w-3.5 shrink-0 text-royal md:h-4 md:w-4" />
                 <span>ETA: {activeOrder.eta_minutes} min</span>
               </div>
             </div>
 
             {/* Items */}
             <div>
-              <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wide text-plum/60">
+              <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-plum/60 md:mb-2.5 md:text-xs">
                 Items
               </h3>
-              <ul className="divide-y divide-plum/10 rounded-xl border border-plum/10 px-4">
+              <ul className="divide-y divide-plum/10 rounded-xl border border-plum/10 px-3 md:px-4">
                 {activeOrder.items.map((item) => (
                   <li
                     key={item.dish_id}
-                    className="flex items-center justify-between gap-2 py-3 text-sm"
+                    className="flex items-center justify-between gap-2 py-2 text-xs md:py-3 md:text-sm"
                   >
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2 md:gap-2.5">
                       <VegIndicator type={item.veg_type} />
-                      <span className="font-medium text-plum">
+                      <span className="truncate font-medium text-plum">
                         {item.quantity} × {item.dish_name}
                       </span>
                     </div>
-                    <span className="font-semibold text-plum">
+                    <span className="shrink-0 font-semibold text-plum">
                       {formatINR(item.line_total_inr)}
                     </span>
                   </li>
                 ))}
               </ul>
 
-              <div className="mt-3 space-y-1.5 text-sm text-plum/80">
+              <div className="mt-2.5 space-y-1 text-xs text-plum/80 md:mt-3 md:space-y-1.5 md:text-sm">
                 <div className="flex justify-between">
                   <span>Subtotal</span>
                   <span>{formatINR(activeOrder.subtotal_inr)}</span>
@@ -285,7 +291,7 @@ export function OrdersView({
                     <span>{formatINR(activeOrder.tax_inr)}</span>
                   </div>
                 )}
-                <div className="flex justify-between border-t border-plum/15 pt-2 text-base font-bold text-plum">
+                <div className="flex justify-between border-t border-plum/15 pt-1.5 text-sm font-bold text-plum md:pt-2 md:text-base">
                   <span>Total</span>
                   <span>{formatINR(activeOrder.total_inr)}</span>
                 </div>
@@ -294,39 +300,39 @@ export function OrdersView({
 
             {/* Cancel action */}
             {CANCELLABLE.has(activeOrder.status) && (
-              <div className="border-t border-plum/10 pt-4">
+              <div className="border-t border-plum/10 pt-3 md:pt-4">
                 {!showCancelForm ? (
                   <button
                     type="button"
                     onClick={() => setShowCancelForm(true)}
-                    className="inline-flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-900 hover:bg-rose-100"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100 md:min-h-0 md:gap-2 md:px-4 md:py-2 md:text-sm"
                   >
-                    <Ban className="h-4 w-4" />
+                    <Ban className="h-3.5 w-3.5 md:h-4 md:w-4" />
                     Cancel order
                   </button>
                 ) : (
-                  <div className="space-y-3 rounded-xl border border-rose-200 bg-rose-50/70 p-4">
+                  <div className="space-y-2.5 rounded-xl border border-rose-200 bg-rose-50/70 p-3 md:space-y-3 md:p-4">
                     <input
                       type="text"
                       value={cancelReason}
                       onChange={(e) => setCancelReason(e.target.value)}
                       placeholder="Optional cancellation reason..."
                       aria-label="Cancellation reason"
-                      className="w-full rounded-xl border border-rose-200 bg-surface px-3.5 py-2 text-sm text-plum placeholder:text-plum/40"
+                      className="min-h-[38px] w-full rounded-xl border border-rose-200 bg-surface px-3 py-1.5 text-sm text-plum placeholder:text-plum/40 md:min-h-0 md:px-3.5 md:py-2"
                     />
-                    <div className="flex gap-2.5">
+                    <div className="flex gap-2 md:gap-2.5">
                       <button
                         type="button"
                         disabled={cancelling}
                         onClick={() => void handleCancel(activeOrder.id)}
-                        className="rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
+                        className="min-h-[36px] rounded-xl bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-60 md:min-h-0 md:px-4 md:py-2 md:text-sm"
                       >
                         {cancelling ? 'Cancelling...' : 'Confirm cancel'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setShowCancelForm(false)}
-                        className="rounded-xl border border-plum/20 bg-surface px-4 py-2 text-sm font-semibold text-plum"
+                        className="min-h-[36px] rounded-xl border border-plum/20 bg-surface px-3 py-1.5 text-xs font-semibold text-plum md:min-h-0 md:px-4 md:py-2 md:text-sm"
                       >
                         Keep order
                       </button>
@@ -337,24 +343,24 @@ export function OrdersView({
             )}
 
             {/* Status timeline */}
-            <div className="border-t border-plum/10 pt-4">
-              <h3 className="mb-3 text-xs font-bold uppercase tracking-wide text-plum/60">
+            <div className="border-t border-plum/10 pt-3 md:pt-4">
+              <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-plum/60 md:mb-3 md:text-xs">
                 Status History
               </h3>
-              <ol className="space-y-2.5">
+              <ol className="space-y-2 md:space-y-2.5">
                 {activeOrder.status_history.map((ev, idx) => (
-                  <li key={idx} className="flex items-start gap-2.5 text-sm">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-royal" />
-                    <div className="flex-1">
+                  <li key={idx} className="flex items-start gap-2 text-xs md:gap-2.5 md:text-sm">
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-royal md:h-4 md:w-4" />
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center justify-between gap-1">
                         <span className="font-semibold text-plum">
                           {formatStatus(ev.to_status)}
                         </span>
-                        <span className="text-xs text-plum/55">
+                        <span className="text-[11px] text-plum/55 md:text-xs">
                           {new Date(ev.created_at).toLocaleTimeString()}
                         </span>
                       </div>
-                      {ev.note && <p className="text-xs text-plum/65">{ev.note}</p>}
+                      {ev.note && <p className="text-[11px] text-plum/65 md:text-xs">{ev.note}</p>}
                     </div>
                   </li>
                 ))}

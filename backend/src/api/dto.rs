@@ -74,6 +74,7 @@ pub struct RestaurantSearchQuery {
     pub min_rating: Option<f64>,
     pub max_price_band: Option<i16>,
     pub max_eta_minutes: Option<i32>,
+    pub sort: Option<String>,
     #[serde(default = "default_limit")]
     pub limit: i64,
     #[serde(default)]

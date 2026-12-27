@@ -1,6 +1,6 @@
 //! Explicit MCP tool definitions (descriptions, typed JSON Schemas, annotations).
 //!
-//! Exposes the 8 required contract tools plus 6 safe convenience tools.
+//! Exposes the 8 required contract tools plus 8 safe convenience tools.
 //! `update_profile` is intentionally omitted to prevent prompt injections from
 //! weakening a user's dietary or allergen restrictions.
 
@@ -45,8 +45,8 @@ fn restaurant_summary_schema() -> Value {
             "open_hours": { "type": "string" },
             "is_open": { "type": "boolean" },
             "price_band": { "type": "integer", "minimum": 1, "maximum": 4 },
-            "distance_km": { "type": ["number", "null"] },
-            "eta_minutes": { "type": ["integer", "null"] }
+            "distance_km": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
+            "eta_minutes": { "anyOf": [{ "type": "integer" }, { "type": "null" }] }
         },
         "required": ["id", "name", "city", "cuisine", "description", "lat", "lng", "rating", "open_hours", "is_open", "price_band", "distance_km", "eta_minutes"]
     })
@@ -99,23 +99,28 @@ fn cart_view_schema() -> Value {
         "type": "object",
         "properties": {
             "restaurant": {
-                "type": ["object", "null"],
-                "properties": {
-                    "id": { "type": "string" },
-                    "name": { "type": "string" },
-                    "city": { "type": "string" },
-                    "is_open": { "type": "boolean" },
-                    "lat": { "type": "number" },
-                    "lng": { "type": "number" }
-                },
-                "required": ["id", "name", "city", "is_open", "lat", "lng"]
+                "anyOf": [
+                    {
+                        "type": "object",
+                        "properties": {
+                            "id": { "type": "string" },
+                            "name": { "type": "string" },
+                            "city": { "type": "string" },
+                            "is_open": { "type": "boolean" },
+                            "lat": { "type": "number" },
+                            "lng": { "type": "number" }
+                        },
+                        "required": ["id", "name", "city", "is_open", "lat", "lng"]
+                    },
+                    { "type": "null" }
+                ]
             },
             "items": { "type": "array", "items": cart_item_schema() },
             "subtotal_inr": { "type": "integer" },
             "delivery_fee_inr": { "type": "integer" },
             "tax_inr": { "type": "integer" },
             "total_inr": { "type": "integer" },
-            "eta_minutes": { "type": ["integer", "null"] },
+            "eta_minutes": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
             "requires_high_value_reconfirm": { "type": "boolean" },
             "version": { "type": "integer" }
         },
@@ -142,11 +147,11 @@ fn order_schema() -> Value {
             "eta_minutes": { "type": "integer" },
             "delivery_address": { "type": "string" },
             "high_value_confirmed": { "type": "boolean" },
-            "cancel_reason": { "type": ["string", "null"] },
+            "cancel_reason": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
             "placed_at": { "type": "string" },
             "updated_at": { "type": "string" },
-            "cancelled_at": { "type": ["string", "null"] },
-            "delivered_at": { "type": ["string", "null"] },
+            "cancelled_at": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "delivered_at": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
             "items": {
                 "type": "array",
                 "items": {
@@ -168,9 +173,9 @@ fn order_schema() -> Value {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "from_status": { "type": ["string", "null"] },
+                        "from_status": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
                         "to_status": { "type": "string" },
-                        "note": { "type": ["string", "null"] },
+                        "note": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
                         "created_at": { "type": "string" }
                     },
                     "required": ["from_status", "to_status", "note", "created_at"]
@@ -197,6 +202,7 @@ fn search_restaurants_tool() -> Value {
                 "min_rating": { "type": "number", "minimum": 0, "maximum": 5 },
                 "max_price_band": { "type": "integer", "minimum": 1, "maximum": 4 },
                 "max_eta_minutes": { "type": "integer", "minimum": 1 },
+                "sort": { "type": "string", "enum": ["rating", "distance", "eta"], "default": "rating" },
                 "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 },
                 "offset": { "type": "integer", "minimum": 0, "default": 0 }
             }
@@ -515,8 +521,8 @@ fn get_restaurant_tool() -> Value {
                 "open_hours": { "type": "string" },
                 "is_open": { "type": "boolean" },
                 "price_band": { "type": "integer", "minimum": 1, "maximum": 4 },
-                "distance_km": { "type": ["number", "null"] },
-                "eta_minutes": { "type": ["integer", "null"] },
+                "distance_km": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
+                "eta_minutes": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
                 "data_warning": { "type": "string" }
             },
             "required": ["id", "name", "city", "cuisine", "description", "lat", "lng", "rating", "open_hours", "is_open", "price_band", "distance_km", "eta_minutes", "data_warning"]
@@ -542,7 +548,7 @@ fn get_profile_tool() -> Value {
             "type": "object",
             "properties": {
                 "id": { "type": "string", "format": "uuid" },
-                "email": { "type": ["string", "null"] },
+                "email": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
                 "name": { "type": "string" },
                 "is_eval_user": { "type": "boolean" },
                 "address": { "type": "string" },
@@ -551,7 +557,7 @@ fn get_profile_tool() -> Value {
                 "lng": { "type": "number" },
                 "diet": { "type": "string", "enum": ["veg", "jain", "eggetarian", "nonveg"] },
                 "allergens": { "type": "array", "items": { "type": "string" } },
-                "default_budget": { "type": ["integer", "null"] },
+                "default_budget": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
                 "created_at": { "type": "string" },
                 "updated_at": { "type": "string" }
             },
@@ -617,8 +623,8 @@ fn search_dishes_tool() -> Value {
                             "prep_minutes": { "type": "integer" },
                             "rating": { "type": "number" },
                             "is_available": { "type": "boolean" },
-                            "distance_km": { "type": ["number", "null"] },
-                            "eta_minutes": { "type": ["integer", "null"] },
+                            "distance_km": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
+                            "eta_minutes": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
                             "compatible_with_profile": { "type": "boolean" },
                             "blocked_reasons": { "type": "array", "items": { "type": "string" } }
                         },

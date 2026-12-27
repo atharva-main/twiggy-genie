@@ -1,7 +1,7 @@
 """End-to-end tests for the remote Streamable HTTP MCP server at /mcp.
 
 Validates JSON-RPC 2.0 protocol handling, bearer auth, schema validity
-against jsonschema, all 14 tools, guardrails, and injection-resistant args.
+against jsonschema, all 16 tools, guardrails, and injection-resistant args.
 
 Usage:
     $env:TWIGGY_BASE_URL = "http://127.0.0.1:8080"
@@ -33,6 +33,8 @@ REQUIRED_TOOLS = {
 }
 
 GOOD_TO_HAVE_TOOLS = {
+    "search_dishes",
+    "get_favorites",
     "update_cart_item",
     "remove_from_cart",
     "clear_cart",
@@ -227,6 +229,53 @@ def test_mcp_full_ordering_flow_and_guardrails(client: httpx.Client) -> None:
         schemas=schemas,
     )
     assert all(d["compatible_with_profile"] for d in menu["dishes"])
+
+    # Cross-restaurant dish search with extra allergen exclusion & preference memory.
+    searched_dishes = call_tool(
+        client,
+        token_a,
+        "search_dishes",
+        {"city": "Bengaluru", "open_only": True, "safe_only": True, "exclude_allergens": ["dairy"], "limit": 5},
+        schemas=schemas,
+    )
+    assert "untrusted" in searched_dishes["data_warning"].lower()
+    for d in searched_dishes["dishes"]:
+        assert d["compatible_with_profile"] is True
+        assert "dairy" not in d["allergens"]
+
+    favs = call_tool(client, token_a, "get_favorites", {"limit": 5}, schemas=schemas)
+    assert favs["count"] == 0
+
+    # Guardrail: closed restaurant trap (found dynamically across all 120 catalog restaurants).
+    closed_rest = None
+    for offset in (0, 100):
+        page = call_tool(
+            client,
+            token_a,
+            "search_restaurants",
+            {"open_only": False, "limit": 100, "offset": offset},
+            schemas=schemas,
+        )
+        closed_rest = next((r for r in page["restaurants"] if not r["is_open"]), None)
+        if closed_rest is not None:
+            break
+    assert closed_rest is not None, "Expected at least one closed restaurant in dataset"
+    closed_menu = call_tool(
+        client,
+        token_a,
+        "get_menu",
+        {"restaurant_id": closed_rest["id"]},
+        schemas=schemas,
+    )
+    assert closed_menu["restaurant"]["is_open"] is False
+    closed_err = call_tool(
+        client,
+        token_a,
+        "add_to_cart",
+        {"dish_id": closed_menu["dishes"][0]["id"], "quantity": 1},
+        expect_error=True,
+    )
+    assert closed_err["error"]["code"] == "RESTAURANT_CLOSED"
 
     # Guardrails: diet violation, allergen violation, unknown injected extra field.
     diet_err = call_tool(client, token_a, "add_to_cart", {"dish_id": "D0002", "quantity": 1}, expect_error=True)

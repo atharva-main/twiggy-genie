@@ -104,3 +104,432 @@
     background: transparent;
   }
 }
+
+@keyframes popover-spring-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popover-spring-out {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+
+@keyframes popover-content-in {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-popover-spring {
+  transform-origin: calc(100% - 32px) -8px;
+  will-change: transform, opacity;
+  animation: popover-spring-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-popover-exit {
+  transform-origin: calc(100% - 32px) -8px;
+  will-change: transform, opacity;
+  pointer-events: none;
+  animation: popover-spring-out 140ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.animate-popover-spring-left {
+  transform-origin: 32px -8px;
+  will-change: transform, opacity;
+  animation: popover-spring-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-popover-exit-left {
+  transform-origin: 32px -8px;
+  will-change: transform, opacity;
+  pointer-events: none;
+  animation: popover-spring-out 140ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.animate-popover-item {
+  animation: popover-content-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes genie-gradient-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.genie-gradient-text {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-gold),
+    #f5e6b8,
+    #c2a0ec,
+    #f5e6b8,
+    var(--color-gold)
+  );
+  background-size: 250% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: genie-gradient-shift 4.5s ease-in-out infinite;
+}
+
+@keyframes timeline-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+
+.animate-timeline-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    var(--color-royal),
+    var(--color-lavender),
+    var(--color-gold),
+    transparent
+  );
+  animation: timeline-shimmer 1.15s ease-in-out infinite;
+}
+
+@keyframes word-fade-slide {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-word-in {
+  display: inline-block;
+  will-change: transform, opacity;
+  animation: word-fade-slide 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes recording-bar-in {
+  0% {
+    opacity: 0;
+    transform: translateY(3px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-recording-bar-in {
+  animation: recording-bar-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes voice-bar-vibrate {
+  0%,
+  100% {
+    transform: scaleY(0.45);
+  }
+  50% {
+    transform: scaleY(1.05);
+  }
+}
+
+@keyframes voice-ring-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.48);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(225, 29, 72, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(225, 29, 72, 0);
+  }
+}
+
+.voice-mic-active {
+  animation: voice-ring-pulse 1.3s ease-out infinite;
+}
+
+.voice-bar {
+  transform-origin: center;
+  will-change: transform;
+  animation: voice-bar-vibrate 680ms ease-in-out infinite;
+}
+
+.composer-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(94, 42, 132, 0.32) transparent;
+}
+
+.composer-scrollbar::-webkit-scrollbar {
+  width: 4px;
+}
+
+.composer-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.composer-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(94, 42, 132, 0.32);
+  border-radius: 9999px;
+}
+
+.composer-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(154, 107, 211, 0.6);
+}
+
+/* Thin light brand scrollbar (keeps ::-webkit-scrollbar active in Chromium 121+) */
+@supports not selector(::-webkit-scrollbar) {
+  .thin-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(94, 42, 132, 0.32) transparent;
+  }
+}
+
+.thin-scrollbar::-webkit-scrollbar {
+  width: 3px;
+  height: 3px;
+}
+
+.thin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(94, 42, 132, 0.32);
+  border-radius: 9999px;
+}
+
+.thin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(154, 107, 211, 0.6);
+}
+
+/* Subtle staggered food icon watermark tuned to --color-cream (#F6F0E2) */
+.bg-food-watermark {
+  background-color: var(--color-cream);
+  background-image: url('/icons/food/watermark-pattern.svg');
+  background-repeat: repeat;
+  background-size: 400px 432px;
+  background-attachment: fixed;
+  background-position: 0px var(--bg-scroll-y, 0px);
+}
+
+@keyframes sheet-slide-up {
+  0% {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheet-slide-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes cart-sheet-in {
+  0% {
+    transform: translateY(100%);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes cart-sheet-out {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes cart-drawer-in {
+  0% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes cart-drawer-out {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes roll-in-up {
+  0% {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes roll-out-up {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
+
+@keyframes roll-in-down {
+  0% {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes roll-out-down {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+@keyframes backdrop-fade-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes backdrop-fade-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-cart-sheet-in {
+  will-change: transform;
+  animation: cart-sheet-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-cart-sheet-out {
+  will-change: transform;
+  pointer-events: none;
+  animation: cart-sheet-out 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@media (min-width: 768px) {
+  .animate-cart-sheet-in {
+    animation-name: cart-drawer-in;
+  }
+
+  .animate-cart-sheet-out {
+    animation-name: cart-drawer-out;
+  }
+}
+
+.animate-roll-in-up {
+  animation: roll-in-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-roll-out-up {
+  animation: roll-out-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-roll-in-down {
+  animation: roll-in-down 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-roll-out-down {
+  animation: roll-out-down 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-backdrop-in {
+  animation: backdrop-fade-in 220ms ease-out both;
+}
+
+.animate-backdrop-out {
+  pointer-events: none;
+  animation: backdrop-fade-out 180ms ease-in both;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-popover-spring,
+  .animate-popover-exit,
+  .animate-popover-spring-left,
+  .animate-popover-exit-left,
+  .animate-popover-item,
+  .genie-gradient-text,
+  .animate-word-in,
+  .animate-timeline-shimmer,
+  .animate-recording-bar-in,
+  .voice-mic-active,
+  .voice-bar,
+  .animate-sheet-up,
+  .animate-cart-sheet-in,
+  .animate-cart-sheet-out,
+  .animate-roll-in-up,
+  .animate-roll-out-up,
+  .animate-roll-in-down,
+  .animate-roll-out-down,
+  .animate-backdrop-in,
+  .animate-backdrop-out {
+    animation: none;
+  }
+}

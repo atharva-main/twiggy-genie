@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
-import { MessageSquare, Package, Store } from 'lucide-react';
+import { Package, Store } from 'lucide-react';
 import type { Tab } from '../router';
+import { GenieChatIcon } from './GenieChatIcon';
 
 interface HeaderNavProps {
   activeTab: Tab;
@@ -90,9 +91,26 @@ export function HeaderNav({ activeTab, orderCount, onNavigate }: HeaderNavProps)
             }`}
           >
             {item.id === 'browse' && <Store className="h-4 w-4" />}
-            {item.id === 'genie' && <MessageSquare className="h-4 w-4" />}
+            {item.id === 'genie' && (
+              <GenieChatIcon className={`h-4 w-4 ${active ? 'text-plum' : 'text-gold'}`} />
+            )}
             {item.id === 'orders' && <Package className="h-4 w-4" />}
-            <span>{item.label}</span>
+            {item.id === 'genie' ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span className={!active ? 'genie-gradient-text' : undefined}>
+                  {item.label}
+                </span>
+                <span
+                  className={`inline-flex h-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-none tracking-wide transition-colors duration-200 ${
+                    active ? 'bg-plum text-gold' : 'bg-gold/25 text-gold'
+                  }`}
+                >
+                  AI
+                </span>
+              </span>
+            ) : (
+              <span>{item.label}</span>
+            )}
             {item.id === 'orders' && orderCount > 0 && (
               <span
                 className={`rounded-full px-2 py-0.5 text-xs transition-colors duration-200 ${

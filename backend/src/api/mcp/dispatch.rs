@@ -50,6 +50,7 @@ struct SearchRestaurantsArgs {
     min_rating: Option<f64>,
     max_price_band: Option<i16>,
     max_eta_minutes: Option<i32>,
+    sort: Option<String>,
     #[serde(default = "default_limit")]
     limit: i64,
     #[serde(default)]
@@ -304,6 +305,7 @@ async fn handle_search_restaurants(
                 min_rating: args.min_rating,
                 max_price_band: args.max_price_band,
                 max_eta_minutes: args.max_eta_minutes,
+                sort: args.sort,
                 limit: args.limit,
                 offset: args.offset,
             },

@@ -2,13 +2,15 @@
 //!
 //! Uses `FOR UPDATE SKIP LOCKED` with a bounded batch size so multiple backend
 //! instances can safely run concurrently without double-transitioning orders.
+//! Sleeps silently on a `Notify` wake-up when zero orders are in flight so serverless
+//! PostgreSQL (e.g. Neon) can scale to zero with zero idle polling queries.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{Duration as ChronoDuration, Utc};
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use sqlx::{PgPool, Row};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
@@ -22,6 +24,7 @@ pub fn spawn_order_simulator(
     pool: PgPool,
     metrics: Arc<Metrics>,
     event_bus: OrderEventBus,
+    wake_notify: Arc<Notify>,
     poll_ms: u64,
     step_ms: u64,
     mut shutdown: watch::Receiver<bool>,
@@ -31,31 +34,80 @@ pub fn spawn_order_simulator(
         ChronoDuration::milliseconds(i64::try_from(step_ms.max(100)).unwrap_or(15_000));
 
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(poll_interval);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
+        // Run one check on startup so orders left in flight across restarts keep advancing.
         loop {
-            tokio::select! {
-                _ = interval.tick() => {
-                    match advance_due_orders(&pool, &metrics, &event_bus, step_duration).await {
-                        Ok(count) if count > 0 => {
-                            info!(advanced = count, "order simulator advanced due orders");
+            if *shutdown.borrow() {
+                info!("order simulator shutting down");
+                break;
+            }
+
+            let next_sleep = match advance_due_orders(&pool, &metrics, &event_bus, step_duration)
+                .await
+            {
+                Ok(count) if count >= SIMULATOR_BATCH_LIMIT as u64 => {
+                    info!(advanced = count, "order simulator advanced full batch");
+                    Some(poll_interval)
+                }
+                Ok(count) => {
+                    if count > 0 {
+                        info!(advanced = count, "order simulator advanced due orders");
+                    }
+                    match next_pending_transition_at(&pool).await {
+                        Ok(Some(next_at)) => {
+                            let wait_ms = (next_at - Utc::now()).num_milliseconds().max(100);
+                            Some(Duration::from_millis(wait_ms as u64).max(poll_interval))
                         }
-                        Ok(_) => {}
+                        Ok(None) => None,
                         Err(err) => {
-                            error!(error = %err, "order simulator tick failed");
+                            error!(error = %err, "order simulator failed to check next transition");
+                            Some(poll_interval.max(Duration::from_secs(5)))
                         }
                     }
                 }
-                changed = shutdown.changed() => {
-                    if changed.is_err() || *shutdown.borrow() {
-                        info!("order simulator shutting down");
-                        break;
+                Err(err) => {
+                    error!(error = %err, "order simulator tick failed");
+                    Some(poll_interval.max(Duration::from_secs(5)))
+                }
+            };
+
+            match next_sleep {
+                Some(duration) => {
+                    tokio::select! {
+                        _ = tokio::time::sleep(duration) => {}
+                        _ = wake_notify.notified() => {}
+                        changed = shutdown.changed() => {
+                            if changed.is_err() || *shutdown.borrow() {
+                                info!("order simulator shutting down");
+                                break;
+                            }
+                        }
+                    }
+                }
+                None => {
+                    // No active orders: sleep with zero DB queries until `place_order` notifies us.
+                    tokio::select! {
+                        _ = wake_notify.notified() => {}
+                        changed = shutdown.changed() => {
+                            if changed.is_err() || *shutdown.borrow() {
+                                info!("order simulator shutting down");
+                                break;
+                            }
+                        }
                     }
                 }
             }
         }
     })
+}
+
+async fn next_pending_transition_at(pool: &PgPool) -> Result<Option<DateTime<Utc>>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT MIN(next_transition_at) FROM orders \
+         WHERE next_transition_at IS NOT NULL \
+           AND status IN ('PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY')",
+    )
+    .fetch_one(pool)
+    .await
 }
 
 async fn advance_due_orders(
@@ -64,20 +116,6 @@ async fn advance_due_orders(
     event_bus: &OrderEventBus,
     step_duration: ChronoDuration,
 ) -> Result<u64, sqlx::Error> {
-    let queue_depth: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM orders \
-         WHERE next_transition_at IS NOT NULL \
-           AND next_transition_at <= NOW() \
-           AND status IN ('PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY')",
-    )
-    .fetch_one(pool)
-    .await?;
-    metrics.simulator_queue_depth.set(queue_depth);
-
-    if queue_depth == 0 {
-        return Ok(0);
-    }
-
     let mut tx = pool.begin().await?;
     let rows = sqlx::query(
         "SELECT o.id, o.user_id, o.status, r.name AS restaurant_name \
@@ -93,6 +131,12 @@ async fn advance_due_orders(
     .bind(SIMULATOR_BATCH_LIMIT)
     .fetch_all(&mut *tx)
     .await?;
+
+    metrics.simulator_queue_depth.set(rows.len() as i64);
+    if rows.is_empty() {
+        tx.rollback().await?;
+        return Ok(0);
+    }
 
     let mut advanced = 0u64;
     let mut events_to_publish = Vec::new();

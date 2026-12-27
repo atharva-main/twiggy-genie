@@ -100,6 +100,8 @@ export interface UpdateProfilePayload {
   name?: string;
   address?: string;
   city?: string;
+  lat?: number;
+  lng?: number;
   diet?: Diet;
   allergens?: string[];
   default_budget?: number | null;
@@ -130,6 +132,7 @@ export interface RestaurantSearchParams {
   min_rating?: number;
   max_price_band?: number;
   max_eta_minutes?: number;
+  sort?: 'rating' | 'distance' | 'eta';
   limit?: number;
   offset?: number;
 }

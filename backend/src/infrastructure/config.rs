@@ -16,34 +16,37 @@ pub enum ConfigError {
     Invalid { name: &'static str, reason: String },
 }
 
-/// Configuration for the OpenAI-compatible LLM chat client.
+/// Configuration for one OpenAI-compatible LLM provider/key slot.
 #[derive(Clone)]
-pub struct LlmConfig {
-    pub api_key: Option<String>,
+pub struct LlmProviderConfig {
+    pub name: String,
+    pub api_key: String,
     pub base_url: String,
     pub model: String,
     pub title_model: String,
+}
+
+impl fmt::Debug for LlmProviderConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LlmProviderConfig")
+            .field("name", &self.name)
+            .field("api_key", &"<redacted>")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("title_model", &self.title_model)
+            .finish()
+    }
+}
+
+/// Configuration for the OpenAI-compatible LLM chat client (supports ordered key/provider failover).
+#[derive(Debug, Clone)]
+pub struct LlmConfig {
+    pub providers: Vec<LlmProviderConfig>,
     pub timeout_secs: u64,
     pub stream_timeout_secs: u64,
     pub max_tool_iterations: usize,
     pub max_history_messages: usize,
     pub max_message_chars: usize,
-}
-
-impl fmt::Debug for LlmConfig {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LlmConfig")
-            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
-            .field("base_url", &self.base_url)
-            .field("model", &self.model)
-            .field("title_model", &self.title_model)
-            .field("timeout_secs", &self.timeout_secs)
-            .field("stream_timeout_secs", &self.stream_timeout_secs)
-            .field("max_tool_iterations", &self.max_tool_iterations)
-            .field("max_history_messages", &self.max_history_messages)
-            .field("max_message_chars", &self.max_message_chars)
-            .finish()
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +59,7 @@ pub struct AppConfig {
     pub db_idle_timeout_secs: u64,
     pub db_max_lifetime_secs: u64,
     pub db_statement_timeout_ms: u64,
+    pub db_statement_cache_capacity: usize,
     pub request_timeout_ms: u64,
     pub max_body_bytes: usize,
     pub max_concurrent_requests: usize,
@@ -88,14 +92,21 @@ impl AppConfig {
             reason: format!("invalid socket address '{bind_raw}': {e}"),
         })?;
 
-        let db_max_connections = parse_env("DB_MAX_CONNECTIONS", 20u32)?;
-        let db_min_connections = parse_env("DB_MIN_CONNECTIONS", 2u32)?.min(db_max_connections);
+        let db_max_connections = parse_env("DB_MAX_CONNECTIONS", 10u32)?;
+        let db_min_connections = parse_env("DB_MIN_CONNECTIONS", 0u32)?.min(db_max_connections);
         if db_max_connections == 0 {
             return Err(ConfigError::Invalid {
                 name: "DB_MAX_CONNECTIONS",
                 reason: "must be >= 1".to_string(),
             });
         }
+        let default_stmt_cache = if database_url.contains("-pooler.") {
+            0usize
+        } else {
+            100usize
+        };
+        let db_statement_cache_capacity =
+            parse_env("DB_STATEMENT_CACHE_CAPACITY", default_stmt_cache)?;
 
         let cors_raw = env_or(
             "CORS_ORIGINS",
@@ -109,18 +120,7 @@ impl AppConfig {
 
         let log_json = env_or("LOG_FORMAT", "pretty").eq_ignore_ascii_case("json");
 
-        let llm_api_key = env_non_empty("LLM_API_KEY").or_else(|| env_non_empty("LLM_API_KEY_1"));
-        let llm_base_url = env_or(
-            "LLM_BASE_URL",
-            "https://generativelanguage.googleapis.com/v1beta/openai",
-        )
-        .trim()
-        .trim_end_matches('/')
-        .to_string();
-        let llm_model = env_or("LLM_MODEL", "gemini-3.5-flash-lite")
-            .trim()
-            .to_string();
-        let llm_title_model = env_non_empty("LLM_TITLE_MODEL").unwrap_or_else(|| llm_model.clone());
+        let llm_providers = load_llm_providers()?;
         let llm_timeout_secs = parse_env("LLM_TIMEOUT_SECS", 60u64)?.max(5);
         let chat_stream_timeout_secs = parse_env("CHAT_STREAM_TIMEOUT_SECS", 180u64)?.max(15);
         let chat_max_tool_iterations = parse_env("CHAT_MAX_TOOL_ITERATIONS", 10usize)?.clamp(1, 25);
@@ -138,6 +138,7 @@ impl AppConfig {
             db_idle_timeout_secs: parse_env("DB_IDLE_TIMEOUT_SECS", 300u64)?,
             db_max_lifetime_secs: parse_env("DB_MAX_LIFETIME_SECS", 1_800u64)?,
             db_statement_timeout_ms: parse_env("DB_STATEMENT_TIMEOUT_MS", 5_000u64)?,
+            db_statement_cache_capacity,
             request_timeout_ms: parse_env("REQUEST_TIMEOUT_MS", 15_000u64)?,
             max_body_bytes: parse_env("MAX_BODY_BYTES", 1024 * 1024usize)?,
             max_concurrent_requests: parse_env("MAX_CONCURRENT_REQUESTS", 256usize)?,
@@ -153,10 +154,7 @@ impl AppConfig {
                 tax_rate_bps: parse_env("TAX_RATE_BPS", 0i32)?,
             },
             llm: LlmConfig {
-                api_key: llm_api_key,
-                base_url: llm_base_url,
-                model: llm_model,
-                title_model: llm_title_model,
+                providers: llm_providers,
                 timeout_secs: llm_timeout_secs,
                 stream_timeout_secs: chat_stream_timeout_secs,
                 max_tool_iterations: chat_max_tool_iterations,
@@ -178,6 +176,99 @@ fn env_non_empty(name: &str) -> Option<String> {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
+}
+
+/// Loads ordered OpenAI-compatible LLM provider slots (`1..=10`).
+///
+/// Slot 1 keeps backward-compatible `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` names.
+/// Slots 2 and 3 default to xAI (`api.x.ai`) and OpenRouter (`openrouter.ai`), overridable
+/// via `LLM_BASE_URL_2` / `LLM_MODEL_2` and `LLM_BASE_URL_3` / `LLM_MODEL_3`.
+fn load_llm_providers() -> Result<Vec<LlmProviderConfig>, ConfigError> {
+    let mut providers = Vec::new();
+
+    for slot in 1..=10usize {
+        let key_var = format!("LLM_API_KEY_{slot}");
+        let url_var = format!("LLM_BASE_URL_{slot}");
+        let model_var = format!("LLM_MODEL_{slot}");
+        let title_var = format!("LLM_TITLE_MODEL_{slot}");
+
+        let api_key = if slot == 1 {
+            env_non_empty("LLM_API_KEY").or_else(|| env_non_empty(&key_var))
+        } else {
+            env_non_empty(&key_var)
+        };
+        let Some(api_key) = api_key else {
+            continue;
+        };
+
+        let base_url = match slot {
+            1 => env_non_empty(&url_var)
+                .or_else(|| env_non_empty("LLM_BASE_URL"))
+                .unwrap_or_else(|| {
+                    "https://generativelanguage.googleapis.com/v1beta/openai".to_string()
+                }),
+            2 => env_non_empty(&url_var).unwrap_or_else(|| "https://api.x.ai/v1".to_string()),
+            3 => env_non_empty(&url_var)
+                .unwrap_or_else(|| "https://openrouter.ai/api/v1".to_string()),
+            _ => env_non_empty(&url_var).ok_or_else(|| ConfigError::Invalid {
+                name: "LLM_BASE_URL_N",
+                reason: format!("missing {url_var} for configured {key_var}"),
+            })?,
+        }
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+
+        let model = match slot {
+            1 => env_non_empty(&model_var)
+                .or_else(|| env_non_empty("LLM_MODEL"))
+                .unwrap_or_else(|| "gemini-3.5-flash-lite".to_string()),
+            2 => env_non_empty(&model_var).unwrap_or_else(|| "grok-3-mini".to_string()),
+            3 => env_non_empty(&model_var).unwrap_or_else(|| "openrouter/free".to_string()),
+            _ => env_non_empty(&model_var).ok_or_else(|| ConfigError::Invalid {
+                name: "LLM_MODEL_N",
+                reason: format!("missing {model_var} for configured {key_var}"),
+            })?,
+        }
+        .trim()
+        .to_string();
+
+        let title_model = if slot == 1 {
+            env_non_empty(&title_var)
+                .or_else(|| env_non_empty("LLM_TITLE_MODEL"))
+                .unwrap_or_else(|| model.clone())
+        } else {
+            env_non_empty(&title_var).unwrap_or_else(|| model.clone())
+        };
+
+        providers.push(LlmProviderConfig {
+            name: provider_label(&base_url, slot),
+            api_key,
+            base_url,
+            model,
+            title_model,
+        });
+    }
+
+    Ok(providers)
+}
+
+fn provider_label(base_url: &str, slot: usize) -> String {
+    let lower = base_url.to_ascii_lowercase();
+    let kind = if lower.contains("generativelanguage.googleapis.com") {
+        "gemini"
+    } else if lower.contains("api.x.ai") || lower.contains("api.grok.com") {
+        "xai"
+    } else if lower.contains("api.groq.com") {
+        "groq"
+    } else if lower.contains("openrouter.ai") {
+        "openrouter"
+    } else if lower.contains("api.openai.com") {
+        "openai"
+    } else {
+        "custom"
+    };
+    format!("{slot}:{kind}")
 }
 
 fn parse_env<T>(name: &'static str, default: T) -> Result<T, ConfigError>

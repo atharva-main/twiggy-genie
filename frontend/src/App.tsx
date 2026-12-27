@@ -2,9 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  LogOut,
   ShoppingBag,
-  Sparkles,
   UserRound,
   X,
 } from 'lucide-react';
@@ -24,7 +22,6 @@ import {
 } from './errors';
 import { useAppRoute, type Tab } from './router';
 import type {
-  AgentPlan,
   CartView,
   ChatDisplayTurn,
   ChatMessage,
@@ -45,7 +42,12 @@ import { ChatPage } from './components/ChatPage';
 import { FloatingScrollbar } from './components/FloatingScrollbar';
 import { HeaderNav } from './components/HeaderNav';
 import { LiveCartCard } from './components/LiveCartCard';
+import { LocationPopover } from './components/LocationPopover';
+import { LogoutPopover } from './components/LogoutPopover';
 import { MenuView } from './components/MenuView';
+import { MobileAvatarPopover } from './components/MobileAvatarPopover';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { MobileCartBar } from './components/MobileCartBar';
 import { OrdersView } from './components/OrdersView';
 import { ProfileModal } from './components/ProfileModal';
 import { RestaurantsView } from './components/RestaurantsView';
@@ -82,6 +84,7 @@ function safeParseJsonObject(raw: string): Record<string, unknown> {
 function convertMessagesToTurns(messages: ChatMessage[]): ChatDisplayTurn[] {
   const turns: ChatDisplayTurn[] = [];
   const toolIndexById = new Map<string, { turnIdx: number; toolIdx: number }>();
+  let lastAssistantPlanJson: string | null = null;
 
   for (const msg of messages) {
     if (msg.role === 'user') {
@@ -102,19 +105,22 @@ function convertMessagesToTurns(messages: ChatMessage[]): ChatDisplayTurn[] {
           arguments: safeParseJsonObject(tc.function.arguments),
           status: 'ok' as const,
         }));
-
-      const turnIdx = turns.length;
-      tools.forEach((t, idx) => {
-        toolIndexById.set(t.id, { turnIdx, toolIdx: idx });
-      });
+      const planJson = msg.plan_snapshot ? JSON.stringify(msg.plan_snapshot) : null;
 
       const lastTurn = turns[turns.length - 1];
       if (msg.status === 'error') {
+        const turnIdx = turns.length;
+        tools.forEach((t, idx) => {
+          toolIndexById.set(t.id, { turnIdx, toolIdx: idx });
+        });
+        const isStaleCarriedPlan =
+          tools.length === 0 && planJson !== null && planJson === lastAssistantPlanJson;
+        if (planJson !== null) lastAssistantPlanJson = planJson;
         turns.push({
           id: msg.id,
           role: 'assistant',
           text: '',
-          plan: msg.plan_snapshot ?? null,
+          plan: isStaleCarriedPlan ? null : (msg.plan_snapshot ?? null),
           tools,
           status: 'error',
           error: persistedChatError(msg.content),
@@ -124,18 +130,37 @@ function convertMessagesToTurns(messages: ChatMessage[]): ChatDisplayTurn[] {
         lastTurn &&
         lastTurn.role === 'assistant' &&
         lastTurn.status !== 'error' &&
-        !msg.tool_calls?.length &&
         !lastTurn.text
       ) {
-        lastTurn.text = msg.content ?? '';
+        const turnIdx = turns.length - 1;
+        const baseToolIdx = lastTurn.tools.length;
+        tools.forEach((t, idx) => {
+          toolIndexById.set(t.id, { turnIdx, toolIdx: baseToolIdx + idx });
+        });
+        if (tools.length > 0) {
+          lastTurn.tools.push(...tools);
+        }
+        if (msg.content) {
+          lastTurn.text = msg.content;
+        }
         lastTurn.status = msg.status;
-        if (msg.plan_snapshot) lastTurn.plan = msg.plan_snapshot;
+        if (msg.plan_snapshot) {
+          lastTurn.plan = msg.plan_snapshot;
+          lastAssistantPlanJson = planJson;
+        }
       } else {
+        const turnIdx = turns.length;
+        tools.forEach((t, idx) => {
+          toolIndexById.set(t.id, { turnIdx, toolIdx: idx });
+        });
+        const isStaleCarriedPlan =
+          tools.length === 0 && planJson !== null && planJson === lastAssistantPlanJson;
+        if (planJson !== null) lastAssistantPlanJson = planJson;
         turns.push({
           id: msg.id,
           role: 'assistant',
           text: msg.content ?? '',
-          plan: msg.plan_snapshot ?? null,
+          plan: isStaleCarriedPlan ? null : (msg.plan_snapshot ?? null),
           tools,
           status: msg.status,
           createdAt: msg.created_at,
@@ -186,18 +211,27 @@ export default function App() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [loadedConversationId, setLoadedConversationId] = useState<string | null>(null);
   const [turns, setTurns] = useState<ChatDisplayTurn[]>([]);
-  const [activePlan, setActivePlan] = useState<AgentPlan | null>(null);
   const [streaming, setStreaming] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const pulseTimerRef = useRef<number | null>(null);
   const skipRouteLoadConvIdRef = useRef<string | null>(null);
 
   const [toast, setToast] = useState<Toast | null>(null);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  );
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const maxViewportHRef = useRef(0);
+  const blurTimerRef = useRef<number | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const isGeniePageRef = useRef(false);
 
   const tab = route.tab;
   const selectedRestaurantId = route.tab === 'browse' ? route.restaurantId : null;
   const routeConversationId = route.tab === 'genie' ? route.conversationId : null;
   const selectedOrderId = route.tab === 'orders' ? route.orderId : null;
+  isGeniePageRef.current = tab === 'genie';
 
   const showError = useCallback((text: string) => {
     setToast({ kind: 'error', text });
@@ -221,8 +255,155 @@ export default function App() {
   }, [toast]);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    let rafId = 0;
+
+    const clearBlurTimer = () => {
+      if (blurTimerRef.current !== null) {
+        window.clearTimeout(blurTimerRef.current);
+        blurTimerRef.current = null;
+      }
+    };
+
+    const clearRootPin = () => {
+      const el = rootRef.current;
+      if (!el) return;
+      el.style.position = '';
+      el.style.left = '';
+      el.style.right = '';
+      el.style.top = '';
+      el.style.height = '';
+    };
+
+    const syncViewport = () => {
+      rafId = 0;
+      const mobile = mq.matches;
+      setIsMobile(mobile);
+      if (!mobile) {
+        clearBlurTimer();
+        clearRootPin();
+        setKeyboardOpen(false);
+        maxViewportHRef.current = 0;
+        return;
+      }
+
+      const vv = window.visualViewport;
+      const layoutH = window.innerHeight;
+      const currentH = vv ? vv.height : layoutH;
+      const offsetTop = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+      const activeEl = document.activeElement;
+      const isComposer = activeEl?.getAttribute('data-chat-composer') === 'true';
+      const inputFocused =
+        activeEl instanceof HTMLInputElement ||
+        activeEl instanceof HTMLTextAreaElement ||
+        activeEl instanceof HTMLSelectElement;
+
+      if (!inputFocused) {
+        maxViewportHRef.current = Math.max(maxViewportHRef.current, currentH, layoutH);
+      } else if (maxViewportHRef.current === 0) {
+        maxViewportHRef.current = Math.max(currentH, layoutH);
+      }
+
+      const baseline = Math.max(maxViewportHRef.current, layoutH);
+      const shrink = baseline - currentH;
+      // On Android Chrome (interactive-widget=resizes-content), layoutH itself shrinks with the keyboard.
+      // Only pin the root element directly on browsers (e.g. iOS Safari) where only visualViewport shrinks.
+      const visualOnlyShrink = layoutH - currentH > 80;
+      const kbActive = inputFocused && (isComposer || shrink > 100);
+
+      setKeyboardOpen(kbActive);
+
+      const el = rootRef.current;
+      if (el) {
+        if (kbActive && isGeniePageRef.current && visualOnlyShrink) {
+          el.style.position = 'fixed';
+          el.style.left = '0';
+          el.style.right = '0';
+          el.style.top = `${offsetTop}px`;
+          el.style.height = `${Math.round(currentH)}px`;
+        } else {
+          clearRootPin();
+        }
+      }
+    };
+
+    const scheduleSync = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(syncViewport);
+    };
+
+    const onFocusIn = () => {
+      clearBlurTimer();
+      syncViewport();
+    };
+
+    // Debounce focusout so tapping buttons (like Send) never shifts the layout mid-tap.
+    const onFocusOut = () => {
+      clearBlurTimer();
+      blurTimerRef.current = window.setTimeout(() => {
+        blurTimerRef.current = null;
+        syncViewport();
+      }, 180);
+    };
+
+    syncViewport();
+    const vv = window.visualViewport;
+    mq.addEventListener('change', syncViewport);
+    window.addEventListener('resize', scheduleSync);
+    window.addEventListener('focusin', onFocusIn);
+    window.addEventListener('focusout', onFocusOut);
+    vv?.addEventListener('resize', scheduleSync);
+    vv?.addEventListener('scroll', scheduleSync);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      clearBlurTimer();
+      clearRootPin();
+      mq.removeEventListener('change', syncViewport);
+      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('focusout', onFocusOut);
+      vv?.removeEventListener('resize', scheduleSync);
+      vv?.removeEventListener('scroll', scheduleSync);
+    };
+  }, []);
+
+  useEffect(() => {
     window.scrollTo({ top: 0 });
+    mainRef.current?.scrollTo({ top: 0 });
   }, [route.tab, selectedRestaurantId]);
+
+  // Subtle low-sensitivity parallax for the food watermark across desktop window and mobile <main> scrolling.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const FACTOR = 0.12;
+    const TILE_H = 432;
+    let rafId = 0;
+
+    const applyOffset = () => {
+      rafId = 0;
+      const mainEl = mainRef.current;
+      const scrollTop = Math.max(window.scrollY || 0, mainEl?.scrollTop || 0);
+      const offsetY = -((scrollTop * FACTOR) % TILE_H);
+      document.documentElement.style.setProperty('--bg-scroll-y', `${offsetY.toFixed(1)}px`);
+    };
+
+    const schedule = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(applyOffset);
+    };
+
+    const mainEl = mainRef.current;
+    applyOffset();
+    window.addEventListener('scroll', schedule, { passive: true });
+    mainEl?.addEventListener('scroll', schedule, { passive: true });
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', schedule);
+      mainEl?.removeEventListener('scroll', schedule);
+    };
+  }, [user, booting, route.tab]);
 
   const handleLogout = useCallback(
     (message?: string, resetUrl = true) => {
@@ -241,7 +422,6 @@ export default function App() {
       setConversations([]);
       setLoadedConversationId(null);
       setTurns([]);
-      setActivePlan(null);
       setSessionMessage(message ?? null);
       if (resetUrl) {
         navigate({ tab: 'browse', restaurantId: null }, { replace: true });
@@ -452,7 +632,6 @@ export default function App() {
         setStreaming(false);
         setLoadedConversationId(null);
         setTurns([]);
-        setActivePlan(null);
       }
       return;
     }
@@ -475,7 +654,6 @@ export default function App() {
         if (!cancelled) {
           setLoadedConversationId(detail.id);
           setTurns(convertMessagesToTurns(detail.messages));
-          setActivePlan(detail.active_plan);
         }
       } catch (err) {
         if (!cancelled) {
@@ -514,7 +692,6 @@ export default function App() {
     setStreaming(false);
     setLoadedConversationId(null);
     setTurns([]);
-    setActivePlan(null);
     navigate({ tab: 'genie', conversationId: null });
   }
 
@@ -540,7 +717,6 @@ export default function App() {
         setStreaming(false);
         setLoadedConversationId(null);
         setTurns([]);
-        setActivePlan(null);
         navigate({ tab: 'genie', conversationId: null }, { replace: true });
       }
       showSuccess('Conversation deleted.');
@@ -599,7 +775,7 @@ export default function App() {
       id: assistantTurnId,
       role: 'assistant',
       text: '',
-      plan: activePlan,
+      plan: null,
       tools: [],
       status: 'streaming',
       createdAt: now,
@@ -620,7 +796,6 @@ export default function App() {
 
     const onEvent = (event: ChatSseEvent) => {
       if (event.type === 'plan') {
-        setActivePlan(event.plan);
         patchAssistant((t) => ({ ...t, plan: event.plan }));
       } else if (event.type === 'tool_call') {
         const entry: ToolTraceEntry = {
@@ -811,11 +986,13 @@ export default function App() {
 
   if (booting) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-cream text-plum">
-        <div className="flex items-center gap-2.5 text-base font-semibold">
-          <Sparkles className="h-5 w-5 animate-pulse text-royal" />
-          Loading Twiggy Genie...
-        </div>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-food-watermark text-plum">
+        <img
+          src="/brand/svg/mark-on-light.svg"
+          alt="Twiggy Genie"
+          className="h-14 w-14 animate-pulse"
+        />
+        <span className="text-base font-semibold">Loading Twiggy Genie…</span>
       </div>
     );
   }
@@ -827,19 +1004,85 @@ export default function App() {
   const cartCount = cart ? cart.items.reduce((sum, i) => sum + i.quantity, 0) : 0;
   const activeTitle =
     conversations.find((c) => c.id === loadedConversationId)?.title ?? 'New chat';
-  const activeOrder =
-    orders.find((o) => !TERMINAL_ORDER_STATUSES.has(o.status)) ?? null;
+  const liveOrders = orders.filter((o) => !TERMINAL_ORDER_STATUSES.has(o.status));
+  const activeOrder = liveOrders[0] ?? null;
+  const liveOrderCount = liveOrders.length;
   const isGeniePage = tab === 'genie';
+
+  const hideMobileChrome = isMobile && keyboardOpen && isGeniePage;
+  const showMobileCartBar = !hideMobileChrome && cartCount > 0;
 
   return (
     <div
-      className={`flex flex-col bg-cream text-plum ${
-        isGeniePage ? 'min-h-screen lg:h-screen lg:overflow-hidden' : 'min-h-screen'
+      ref={rootRef}
+      className={`flex h-[100dvh] flex-col overflow-hidden bg-food-watermark text-plum md:overflow-x-visible ${
+        isGeniePage
+          ? 'md:h-screen md:overflow-hidden'
+          : 'md:h-auto md:min-h-screen md:overflow-visible'
       }`}
     >
-      {/* Top header with animated segmented Browse | Genie | Orders switcher */}
+      {/* Top header: compact mobile layout (< 768px) + full desktop header (>= 768px) */}
       <header className="sticky top-0 z-30 shrink-0 border-b border-gold/30 bg-plum text-cream shadow-md shadow-plum/15">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-3.5">
+        {/* Mobile header (< 768px): logo beside stacked brand name + location, avatar on right */}
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 md:hidden">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <a
+              href="/"
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                navigate({ tab: 'browse', restaurantId: null });
+              }}
+              tabIndex={-1}
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <img
+                src="/brand/svg/mark-on-dark.svg"
+                alt=""
+                className="h-9 w-9 object-contain"
+              />
+            </a>
+
+            <div className="flex min-w-0 flex-col items-start">
+              <a
+                href="/"
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  e.preventDefault();
+                  navigate({ tab: 'browse', restaurantId: null });
+                }}
+                aria-label="Twiggy Genie home"
+                className="text-lg font-bold leading-tight tracking-tight"
+              >
+                <span className="text-cream">Twiggy</span>{' '}
+                <span className="text-gold">Genie</span>
+              </a>
+
+              <LocationPopover
+                user={user}
+                align="left"
+                compact
+                onUpdated={(updated, preset) => {
+                  setUser(updated);
+                  setPreview(null);
+                  showSuccess(`Location set to ${preset.label}, ${preset.city}.`);
+                  void refreshCartAndOrders();
+                }}
+                onError={showError}
+              />
+            </div>
+          </div>
+
+          <MobileAvatarPopover
+            user={user}
+            onEditProfile={() => setProfileOpen(true)}
+            onConfirmLogout={() => handleLogout()}
+          />
+        </div>
+
+        {/* Desktop header (>= 768px, unchanged) */}
+        <div className="mx-auto hidden max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-3.5 md:flex">
           <div className="flex items-center gap-4">
             <a
               href="/"
@@ -848,21 +1091,36 @@ export default function App() {
                 e.preventDefault();
                 navigate({ tab: 'browse', restaurantId: null });
               }}
-              className="flex items-center gap-3 text-left"
+              aria-label="Twiggy Genie home"
+              className="flex items-center gap-2.5"
             >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gold text-plum">
-                <Sparkles className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="text-lg font-bold leading-none tracking-tight">Twiggy Genie</div>
-                <div className="mt-1 text-xs text-cream/75">{user.city}</div>
-              </div>
+              <img
+                src="/brand/svg/mark-on-dark.svg"
+                alt=""
+                aria-hidden="true"
+                className="h-9 w-9 shrink-0 object-contain"
+              />
+              <span className="text-xl font-bold leading-none tracking-tight">
+                <span className="text-cream">Twiggy</span>{' '}
+                <span className="text-gold">Genie</span>
+              </span>
             </a>
 
-            <HeaderNav activeTab={tab} orderCount={orders.length} onNavigate={handleNavTab} />
+            <HeaderNav activeTab={tab} orderCount={liveOrderCount} onNavigate={handleNavTab} />
           </div>
 
           <div className="flex items-center gap-2.5">
+            <LocationPopover
+              user={user}
+              onUpdated={(updated, preset) => {
+                setUser(updated);
+                setPreview(null);
+                showSuccess(`Location set to ${preset.label}, ${preset.city}.`);
+                void refreshCartAndOrders();
+              }}
+              onError={showError}
+            />
+
             <button
               type="button"
               onClick={() => setProfileOpen(true)}
@@ -889,20 +1147,32 @@ export default function App() {
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => handleLogout()}
-              aria-label="Log out"
-              title="Log out"
-              className="rounded-xl p-2 text-cream/75 hover:bg-white/10 hover:text-cream"
-            >
-              <LogOut className="h-5 w-5" />
-            </button>
+            <LogoutPopover onConfirmLogout={() => handleLogout()} />
           </div>
         </div>
 
+        {/* Active guards: compact single-line strip on mobile, wrapped bar on desktop */}
         <div className="border-t border-white/10 bg-royal/60">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2.5 px-5 py-1.5 text-xs text-cream/90">
+          {/* Mobile (< 768px): concise labels so guards fit on one line at 360px */}
+          <div className="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto whitespace-nowrap px-4 py-1.5 text-[11px] text-cream/90 md:hidden">
+            <span className="shrink-0 font-semibold text-gold">Guards:</span>
+            <span className="shrink-0 capitalize">{user.diet}</span>
+            <span className="shrink-0">•</span>
+            <span className="shrink-0">
+              {user.allergens.length > 0
+                ? `No ${user.allergens.map(formatAllergen).join(', ')}`
+                : 'No allergens'}
+            </span>
+            {user.default_budget !== null && (
+              <>
+                <span className="shrink-0">•</span>
+                <span className="shrink-0">≤ {formatINR(user.default_budget)}</span>
+              </>
+            )}
+          </div>
+
+          {/* Desktop (>= 768px, unchanged) */}
+          <div className="mx-auto hidden max-w-7xl flex-wrap items-center gap-2.5 px-5 py-1.5 text-xs text-cream/90 md:flex">
             <span className="font-semibold text-gold">Active guards:</span>
             <span>Diet: {user.diet}</span>
             <span>•</span>
@@ -922,10 +1192,13 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content */}
+      {/* Main Content (scrolls cleanly between fixed header and bottom bars on mobile) */}
       <main
-        className={`mx-auto w-full max-w-7xl flex-1 px-5 ${
-          isGeniePage ? 'flex min-h-0 flex-col py-5' : 'py-8'
+        ref={mainRef}
+        className={`mx-auto min-h-0 w-full max-w-7xl flex-1 overflow-x-hidden md:overflow-visible md:px-5 ${
+          isGeniePage
+            ? 'flex flex-col overflow-hidden p-0 md:py-5'
+            : 'overflow-y-auto px-3.5 py-4 md:py-8'
         }`}
       >
         {tab === 'browse' ? (
@@ -944,12 +1217,13 @@ export default function App() {
               user={user}
               mealContext={mealContext}
               onSelectRestaurant={handleSelectRestaurant}
+              onOpenGenie={() => handleNavTab('genie')}
               onError={showError}
             />
           )
         ) : tab === 'genie' ? (
-          <div className="flex flex-1 flex-col gap-5 lg:min-h-0 lg:flex-row">
-            <div className="min-h-[540px] min-w-0 flex-1 lg:min-h-0">
+          <div className="flex min-h-0 flex-1 flex-col gap-5 lg:flex-row">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col md:min-h-[360px] lg:min-h-0">
               <ChatPage
                 user={user}
                 favorites={favorites}
@@ -968,7 +1242,7 @@ export default function App() {
               />
             </div>
 
-            <aside className="w-full shrink-0 lg:h-full lg:w-[30%] lg:min-w-[300px] lg:max-w-[360px]">
+            <aside className="hidden w-full shrink-0 md:block lg:h-full lg:w-[30%] lg:min-w-[300px] lg:max-w-[360px]">
               <LiveCartCard
                 cart={cart}
                 preview={preview}
@@ -1005,6 +1279,22 @@ export default function App() {
         )}
       </main>
 
+      <div
+        aria-hidden={hideMobileChrome}
+        className={`shrink-0 transition-[max-height,opacity,visibility] duration-[180ms] ease-out motion-reduce:transition-none md:hidden ${
+          hideMobileChrome
+            ? 'pointer-events-none invisible max-h-0 overflow-hidden opacity-0'
+            : 'visible max-h-[160px] opacity-100'
+        }`}
+      >
+        <MobileCartBar cart={cart} onOpen={() => setCartOpen(true)} />
+        <MobileBottomNav
+          activeTab={tab}
+          orderCount={liveOrderCount}
+          onNavigate={handleNavTab}
+        />
+      </div>
+
       <CartDrawer
         open={cartOpen}
         cart={cart}
@@ -1039,7 +1329,9 @@ export default function App() {
       {toast && (
         <div
           role={toast.kind === 'error' ? 'alert' : 'status'}
-          className="fixed bottom-6 right-6 z-50 flex max-w-md items-start gap-3 rounded-2xl border px-4 py-3.5 text-sm font-semibold shadow-xl"
+          className={`fixed left-3 right-3 z-50 flex items-start gap-3 rounded-2xl border px-4 py-3.5 text-sm font-semibold shadow-xl md:bottom-6 md:left-auto md:right-6 md:max-w-md ${
+            showMobileCartBar ? 'bottom-[132px]' : hideMobileChrome ? 'bottom-4' : 'bottom-[72px]'
+          }`}
           style={{
             backgroundColor: toast.kind === 'error' ? '#4A1525' : '#2A1236',
             borderColor: toast.kind === 'error' ? '#FDA4AF' : '#D2B45B',

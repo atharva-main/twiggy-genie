@@ -58,20 +58,22 @@ export function OrderPreviewPanel({
     !placing &&
     (!preview.requires_high_value_reconfirm || highValueChecked);
 
-  const padX = compact ? 'px-5' : 'px-6';
-  const padY = compact ? 'py-4' : 'py-5';
+  const padX = compact ? 'px-5' : 'px-4 md:px-6';
+  const padY = compact ? 'py-4' : 'py-3 md:py-5';
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Scrollable summary */}
-      <div className={`flex-1 space-y-3.5 overflow-y-auto ${padX} ${padY}`}>
+      <div
+        className={`flex-1 overflow-y-auto ${compact ? 'space-y-3.5' : 'space-y-2.5 md:space-y-3.5'} ${padX} ${padY}`}
+      >
         {/* Back + expiry bar */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             disabled={placing}
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-royal hover:bg-lavender/15 disabled:opacity-50"
+            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-xs font-semibold text-royal hover:bg-lavender/15 disabled:opacity-50 md:min-h-0 md:px-2 md:py-1"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to cart
@@ -163,8 +165,14 @@ export function OrderPreviewPanel({
       </div>
 
       {/* Sticky totals + primary action */}
-      <div className={`border-t border-plum/15 bg-cream/60 ${padX} ${padY}`}>
-        <div className="space-y-1.5 text-sm text-plum/80">
+      <div
+        className={`border-t border-plum/15 bg-cream/60 ${padX} ${
+          compact
+            ? 'pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:py-4'
+            : 'pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:py-5'
+        }`}
+      >
+        <div className={compact ? 'space-y-1.5 text-sm text-plum/80' : 'space-y-1 text-xs text-plum/80 md:space-y-1.5 md:text-sm'}>
           <div className="flex justify-between">
             <span>Subtotal</span>
             <span className="font-medium text-plum">{formatINR(preview.subtotal_inr)}</span>
@@ -181,19 +189,23 @@ export function OrderPreviewPanel({
               <span className="font-medium text-plum">{formatINR(preview.tax_inr)}</span>
             </div>
           )}
-          <div className="flex items-center justify-between border-t border-plum/15 pt-2 text-base font-bold text-plum">
+          <div
+            className={`flex items-center justify-between border-t border-plum/15 font-bold text-plum ${
+              compact ? 'pt-2 text-base' : 'pt-1.5 text-sm md:pt-2 md:text-base'
+            }`}
+          >
             <span>Total payable</span>
             <span>{formatINR(preview.total_inr)}</span>
           </div>
         </div>
 
-        <div className="mt-3.5">
+        <div className={compact ? 'mt-3.5' : 'mt-2.5 md:mt-3.5'}>
           {expired ? (
             <button
               type="button"
               disabled={refreshing}
               onClick={() => void onRefreshPreview()}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-cream shadow-sm transition hover:bg-plum disabled:opacity-60"
+              className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-royal px-4 py-2 text-sm font-semibold text-cream shadow-sm transition hover:bg-plum disabled:opacity-60 md:min-h-0 md:py-2.5"
             >
               <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
               {refreshing ? 'Refreshing preview...' : 'Refresh preview'}
@@ -203,7 +215,7 @@ export function OrderPreviewPanel({
               type="button"
               disabled={!canPlace}
               onClick={() => void onConfirmPlace(preview.confirmation_id, highValueChecked)}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-cream shadow-md shadow-royal/20 transition hover:bg-plum disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-royal px-4 py-2 text-sm font-semibold text-cream shadow-md shadow-royal/20 transition hover:bg-plum disabled:cursor-not-allowed disabled:opacity-50 md:min-h-0 md:py-2.5"
             >
               <CheckCircle2 className="h-4 w-4" />
               {placing ? 'Placing order...' : `Place Order (${formatINR(preview.total_inr)})`}

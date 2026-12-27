@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use tokio::sync::Notify;
 use uuid::Uuid;
 
 use crate::application::ports::{OrderRepository, PlaceOrderParams};
@@ -20,6 +21,7 @@ pub struct OrderService {
     confirmation_ttl_secs: u64,
     simulator_step_ms: u64,
     event_bus: OrderEventBus,
+    simulator_wake: Option<Arc<Notify>>,
 }
 
 impl OrderService {
@@ -35,11 +37,17 @@ impl OrderService {
             confirmation_ttl_secs: confirmation_ttl_secs.max(1),
             simulator_step_ms: simulator_step_ms.max(100),
             event_bus: OrderEventBus::new(),
+            simulator_wake: None,
         }
     }
 
     pub fn with_event_bus(mut self, bus: OrderEventBus) -> Self {
         self.event_bus = bus;
+        self
+    }
+
+    pub fn with_simulator_wake(mut self, wake: Arc<Notify>) -> Self {
+        self.simulator_wake = Some(wake);
         self
     }
 
@@ -99,6 +107,9 @@ impl OrderService {
             note: Some("Order placed".to_string()),
             updated_at: order.updated_at,
         });
+        if let Some(ref wake) = self.simulator_wake {
+            wake.notify_one();
+        }
         Ok(order)
     }
 

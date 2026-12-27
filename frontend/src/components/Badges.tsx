@@ -23,11 +23,15 @@ export function formatStatus(status: OrderStatus): string {
   return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function formatBlockReason(reason: string): string {
+export function formatBlockReason(reason: string, vegType?: VegType): string {
   if (reason === 'UNAVAILABLE') return 'Unavailable';
+  if (reason === 'RESTAURANT_CLOSED') return 'Restaurant closed';
   if (reason.startsWith('DIET_VIOLATION:')) {
     const diet = reason.slice('DIET_VIOLATION:'.length);
-    return `Not ${diet}-safe`;
+    if (vegType === 'nonveg') return 'Non-veg dish';
+    if (vegType === 'egg') return 'Contains egg';
+    if (diet === 'jain') return 'Not Jain-friendly';
+    return `Not for ${diet} diet`;
   }
   if (reason.startsWith('ALLERGEN_VIOLATION:')) {
     const list = reason
@@ -106,16 +110,18 @@ export function StatusPill({ status }: { status: OrderStatus }) {
 }
 
 export function DietBadge({ diet }: { diet: Diet }) {
-  const label =
+  const { label, style } =
     diet === 'jain'
-      ? 'Jain'
+      ? { label: 'Jain', style: 'border-gold bg-gold text-plum' }
       : diet === 'veg'
-        ? 'Veg'
+        ? { label: 'Veg', style: 'border-emerald-500 bg-emerald-100 text-emerald-900' }
         : diet === 'eggetarian'
-          ? 'Eggetarian'
-          : 'Non-Veg';
+          ? { label: 'Eggetarian', style: 'border-amber-500 bg-amber-100 text-amber-900' }
+          : { label: 'Non-Veg', style: 'border-rose-500 bg-rose-100 text-rose-900' };
   return (
-    <span className="inline-flex items-center rounded-full border border-gold/80 bg-gold/25 px-2.5 py-0.5 text-xs font-semibold text-plum">
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${style}`}
+    >
       {label}
     </span>
   );
@@ -146,7 +152,7 @@ export function AllergenToggleGroup({
             type="button"
             onClick={() => toggle(item.value)}
             aria-pressed={active}
-            className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition ${
+            className={`min-h-[44px] rounded-full border px-3.5 py-1.5 text-sm font-medium transition md:min-h-0 ${
               active
                 ? 'border-royal bg-royal text-cream shadow-sm'
                 : 'border-plum/20 bg-surface text-plum/85 hover:border-lavender hover:bg-lavender/10'

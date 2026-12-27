@@ -10,8 +10,9 @@ use crate::infrastructure::config::AppConfig;
 
 /// Creates a bounded PostgreSQL pool with explicit timeouts and per-session `statement_timeout`.
 pub async fn create_pool(config: &AppConfig) -> Result<PgPool, sqlx::Error> {
-    let connect_options =
-        PgConnectOptions::from_str(&config.database_url)?.disable_statement_logging();
+    let connect_options = PgConnectOptions::from_str(&config.database_url)?
+        .statement_cache_capacity(config.db_statement_cache_capacity)
+        .disable_statement_logging();
 
     let statement_timeout_ms = config.db_statement_timeout_ms.max(100);
     let statement_sql = format!("SET statement_timeout = {statement_timeout_ms}");

@@ -25,8 +25,10 @@ use twiggy_backend::domain::chat::{
 };
 use twiggy_backend::domain::errors::DomainError;
 use twiggy_backend::domain::user::{Diet, User};
+use twiggy_backend::infrastructure::config::{LlmConfig, LlmProviderConfig};
 use twiggy_backend::infrastructure::llm::{
-    StreamAccumulator, classify_http_error, parse_retry_after, process_sse_buffer,
+    OpenAiCompatClient, StreamAccumulator, classify_http_error, encode_message, parse_retry_after,
+    process_sse_buffer, should_include_extra_content,
 };
 
 fn sample_user() -> User {
@@ -374,7 +376,7 @@ fn sse_parser_accumulates_fragments_usage_and_gemini_thought_signature() {
 
     assert_eq!(delta_rx.try_recv().unwrap(), "Checking ");
 
-    let resp = acc.finish(false);
+    let resp = acc.finish(false, None);
     assert_eq!(resp.content, "Checking ");
     assert_eq!(resp.finish_reason, "tool_calls");
     assert_eq!(resp.usage.prompt_tokens, Some(120));
@@ -431,6 +433,7 @@ async fn agent_loop_emits_plan_persists_extra_content_generates_title_and_blocks
                     completion_tokens: Some(20),
                 },
                 cancelled: false,
+                model: None,
             },
             LlmChatResponse {
                 content: String::new(),
@@ -460,6 +463,7 @@ async fn agent_loop_emits_plan_persists_extra_content_generates_title_and_blocks
                     completion_tokens: Some(30),
                 },
                 cancelled: false,
+                model: None,
             },
             LlmChatResponse {
                 content: "Here is your preview. Reply yes to place the order.".to_string(),
@@ -470,6 +474,7 @@ async fn agent_loop_emits_plan_persists_extra_content_generates_title_and_blocks
                     completion_tokens: Some(15),
                 },
                 cancelled: false,
+                model: None,
             },
         ]),
     });
@@ -583,7 +588,7 @@ fn sse_parser_splits_gemini_parallel_tool_calls_with_reused_index() {
     .to_string();
 
     assert!(process_sse_buffer(&mut buf, &mut acc, &delta_tx).unwrap());
-    let resp = acc.finish(false);
+    let resp = acc.finish(false, None);
     assert_eq!(resp.tool_calls.len(), 3);
     assert_eq!(resp.tool_calls[0].id, "call_a");
     assert_eq!(resp.tool_calls[0].function.name, "update_plan");
@@ -666,6 +671,11 @@ fn llm_http_error_classification_covers_model_rate_limit_auth_and_context() {
     );
     assert_eq!(err.code(), "LLM_MODEL_UNSUPPORTED");
 
+    // xAI returns HTTP 400 with string error field for invalid API keys.
+    let xai_bad_key = r#"{"code":"invalid-argument","error":"Incorrect API key provided. You can obtain an API key from https://console.x.ai."}"#;
+    let err = classify_http_error(StatusCode::BAD_REQUEST, xai_bad_key, None, "grok-3-mini");
+    assert_eq!(err.code(), "LLM_AUTH_ERROR");
+
     // 503 overloaded and 504 timeout are retryable.
     assert!(classify_http_error(StatusCode::SERVICE_UNAVAILABLE, "", None, "m").is_retryable());
     assert_eq!(
@@ -734,6 +744,7 @@ impl LlmClient for FailingThenOkLlm {
                 finish_reason: "stop".to_string(),
                 usage: LlmUsage::default(),
                 cancelled: false,
+                model: None,
             });
         }
         let _ = delta_tx.send("Recovered!".to_string());
@@ -743,6 +754,7 @@ impl LlmClient for FailingThenOkLlm {
             finish_reason: "stop".to_string(),
             usage: LlmUsage::default(),
             cancelled: false,
+            model: None,
         })
     }
 
@@ -884,4 +896,176 @@ fn meal_slot_and_order_event_bus_work() {
     assert_eq!(ev.user_id, uid);
     assert_eq!(ev.order_id, oid);
     assert_eq!(ev.to_status, OrderStatus::Accepted);
+}
+
+#[test]
+fn encode_message_keeps_extra_content_only_for_gemini() {
+    use twiggy_backend::application::ports::LlmMessage;
+
+    assert!(should_include_extra_content(
+        "https://generativelanguage.googleapis.com/v1beta/openai"
+    ));
+    assert!(!should_include_extra_content("https://api.x.ai/v1"));
+    assert!(!should_include_extra_content(
+        "https://openrouter.ai/api/v1"
+    ));
+
+    let msg = LlmMessage {
+        role: "assistant".to_string(),
+        content: None,
+        tool_calls: Some(vec![ToolCall {
+            id: "tc1".to_string(),
+            kind: "function".to_string(),
+            function: ToolCallFunction {
+                name: "search_restaurants".to_string(),
+                arguments: "{}".to_string(),
+            },
+            extra_content: Some(json!({ "google": { "thought_signature": "sig_1" } })),
+        }]),
+        tool_call_id: None,
+        name: None,
+    };
+
+    let for_gemini = encode_message(&msg, true);
+    assert!(for_gemini["tool_calls"][0].get("extra_content").is_some());
+
+    let for_other = encode_message(&msg, false);
+    assert!(for_other["tool_calls"][0].get("extra_content").is_none());
+}
+
+#[tokio::test]
+async fn llm_client_fails_over_and_cools_down_bad_providers() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use axum::extract::State;
+    use axum::http::StatusCode;
+    use axum::response::{IntoResponse, Response};
+    use axum::routing::post;
+    use axum::{Json, Router};
+
+    #[derive(Clone, Default)]
+    struct MockCounts {
+        p1: Arc<AtomicUsize>,
+        p2: Arc<AtomicUsize>,
+        p3: Arc<AtomicUsize>,
+    }
+
+    async fn p1_bad_key(State(c): State<MockCounts>) -> Response {
+        c.p1.fetch_add(1, Ordering::SeqCst);
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "code": "invalid-argument", "error": "Incorrect API key provided" })),
+        )
+            .into_response()
+    }
+
+    async fn p2_rate_limited(State(c): State<MockCounts>) -> Response {
+        c.p2.fetch_add(1, Ordering::SeqCst);
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            [("retry-after", "60")],
+            Json(json!({ "error": { "message": "Rate limit exceeded" } })),
+        )
+            .into_response()
+    }
+
+    async fn p3_ok_sse(State(c): State<MockCounts>) -> Response {
+        c.p3.fetch_add(1, Ordering::SeqCst);
+        let body = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Fallback ok\"},\"finish_reason\":\"stop\"}]}\n\n",
+            "data: [DONE]\n\n"
+        );
+        (
+            StatusCode::OK,
+            [("content-type", "text/event-stream")],
+            body,
+        )
+            .into_response()
+    }
+
+    let counts = MockCounts::default();
+    let app = Router::new()
+        .route("/p1/chat/completions", post(p1_bad_key))
+        .route("/p2/chat/completions", post(p2_rate_limited))
+        .route("/p3/chat/completions", post(p3_ok_sse))
+        .with_state(counts.clone());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let base = format!("http://{addr}");
+    let client = OpenAiCompatClient::new(LlmConfig {
+        providers: vec![
+            LlmProviderConfig {
+                name: "1:custom".to_string(),
+                api_key: "secret-k1".to_string(),
+                base_url: format!("{base}/p1"),
+                model: "m1".to_string(),
+                title_model: "m1".to_string(),
+            },
+            LlmProviderConfig {
+                name: "2:custom".to_string(),
+                api_key: "secret-k2".to_string(),
+                base_url: format!("{base}/p2"),
+                model: "m2".to_string(),
+                title_model: "m2".to_string(),
+            },
+            LlmProviderConfig {
+                name: "3:openrouter".to_string(),
+                api_key: "secret-k3".to_string(),
+                base_url: format!("{base}/p3"),
+                model: "openrouter/free".to_string(),
+                title_model: "openrouter/free".to_string(),
+            },
+        ],
+        timeout_secs: 15,
+        stream_timeout_secs: 30,
+        max_tool_iterations: 4,
+        max_history_messages: 40,
+        max_message_chars: 4000,
+    })
+    .unwrap();
+
+    let (tx1, mut rx1) = mpsc::unbounded_channel();
+    let (_cancel_tx, cancel_rx) = watch::channel(false);
+    let resp1 = client
+        .stream_chat(
+            LlmChatRequest {
+                messages: Vec::new(),
+                tools: Vec::new(),
+            },
+            tx1,
+            cancel_rx.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp1.content, "Fallback ok");
+    assert_eq!(resp1.model.as_deref(), Some("openrouter/free"));
+    assert_eq!(rx1.try_recv().unwrap(), "Fallback ok");
+    assert_eq!(counts.p1.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.p2.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.p3.load(Ordering::SeqCst), 1);
+
+    // Second call skips cooled-down p1 & p2 and goes straight to p3.
+    let (tx2, _rx2) = mpsc::unbounded_channel();
+    let resp2 = client
+        .stream_chat(
+            LlmChatRequest {
+                messages: Vec::new(),
+                tools: Vec::new(),
+            },
+            tx2,
+            cancel_rx,
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp2.model.as_deref(), Some("openrouter/free"));
+    assert_eq!(counts.p1.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.p2.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.p3.load(Ordering::SeqCst), 2);
+
+    server.abort();
 }

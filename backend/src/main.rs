@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{Notify, Semaphore, watch};
 use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 
@@ -73,8 +73,13 @@ async fn main() {
     let chat_repo = Arc::new(PgChatRepository::new(pool.clone(), metrics.clone()));
     let hasher = Arc::new(Argon2PasswordHasher);
 
-    let llm_configured = config.llm.api_key.is_some();
-    let llm_model = config.llm.model.clone();
+    let llm_configured = !config.llm.providers.is_empty();
+    let llm_providers: Vec<String> = config
+        .llm
+        .providers
+        .iter()
+        .map(|p| format!("{}({})", p.name, p.model))
+        .collect();
     let llm_client = match OpenAiCompatClient::new(config.llm.clone()) {
         Ok(client) => Arc::new(client),
         Err(err) => {
@@ -87,6 +92,7 @@ async fn main() {
     let catalog_service = CatalogService::new(catalog_repo);
     let cart_service = CartService::new(cart_repo, config.pricing);
     let order_bus = OrderEventBus::new();
+    let simulator_wake = Arc::new(Notify::new());
     let context_service = ContextService::new();
     let order_service = OrderService::new(
         order_repo,
@@ -94,7 +100,8 @@ async fn main() {
         config.confirmation_ttl_secs,
         config.simulator_step_ms,
     )
-    .with_event_bus(order_bus.clone());
+    .with_event_bus(order_bus.clone())
+    .with_simulator_wake(simulator_wake.clone());
     let mcp_executor = Arc::new(McpToolExecutor::new(McpServices {
         catalog_service: catalog_service.clone(),
         cart_service: cart_service.clone(),
@@ -148,6 +155,7 @@ async fn main() {
             pool.clone(),
             metrics,
             order_bus,
+            simulator_wake,
             config.simulator_poll_ms,
             config.simulator_step_ms,
             shutdown_rx,
@@ -170,7 +178,7 @@ async fn main() {
         eval_token_enabled = config.eval_token_enabled,
         simulator_enabled = config.simulator_enabled,
         llm_configured = llm_configured,
-        llm_model = %llm_model,
+        llm_providers = ?llm_providers,
         "twiggy backend listening"
     );
 

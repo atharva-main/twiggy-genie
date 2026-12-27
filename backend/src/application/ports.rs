@@ -236,6 +236,7 @@ pub struct LlmChatResponse {
     pub finish_reason: String,
     pub usage: LlmUsage,
     pub cancelled: bool,
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone)]

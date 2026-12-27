@@ -103,6 +103,8 @@ pub struct RestaurantSearchFilter {
     pub min_rating: Option<f64>,
     pub max_price_band: Option<i16>,
     pub max_eta_minutes: Option<i32>,
+    /// Optional sort order: `rating` (default), `distance`, or `eta`.
+    pub sort: Option<String>,
     pub limit: i64,
     pub offset: i64,
 }

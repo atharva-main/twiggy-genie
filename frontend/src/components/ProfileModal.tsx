@@ -87,7 +87,7 @@ export function ProfileModal({ open, user, onClose, onSaved }: ProfileModalProps
         role="dialog"
         aria-modal="true"
         aria-label="Dietary profile settings"
-        className="relative z-10 w-full max-w-xl overflow-hidden rounded-3xl border border-plum/15 bg-surface shadow-2xl"
+        className="relative z-10 flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-plum/15 bg-surface shadow-2xl"
       >
         <div className="flex items-center justify-between bg-plum px-6 py-5 text-cream">
           <div className="flex items-center gap-3">
@@ -104,13 +104,13 @@ export function ProfileModal({ open, user, onClose, onSaved }: ProfileModalProps
             type="button"
             onClick={onClose}
             aria-label="Close profile"
-            className="rounded-lg p-1.5 text-cream/80 hover:bg-white/10 hover:text-cream"
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-cream/80 hover:bg-white/10 hover:text-cream md:h-auto md:w-auto md:rounded-lg md:p-1.5"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="space-y-5 px-6 py-6">
+        <form onSubmit={handleSave} className="space-y-5 overflow-y-auto px-5 py-5 md:px-6 md:py-6">
           {error && (
             <div
               role="alert"
@@ -130,7 +130,7 @@ export function ProfileModal({ open, user, onClose, onSaved }: ProfileModalProps
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-xl border border-plum/20 bg-cream/40 px-3.5 py-2.5 text-sm text-plum focus:border-royal focus:bg-surface"
+                className="min-h-[44px] w-full rounded-xl border border-plum/20 bg-cream/40 px-3.5 py-2.5 text-base text-plum focus:border-royal focus:bg-surface md:min-h-0 md:text-sm"
               />
             </div>
 
@@ -142,7 +142,7 @@ export function ProfileModal({ open, user, onClose, onSaved }: ProfileModalProps
                 id="prof-city"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                className="w-full rounded-xl border border-plum/20 bg-cream/40 px-3.5 py-2.5 text-sm text-plum focus:border-royal focus:bg-surface"
+                className="min-h-[44px] w-full rounded-xl border border-plum/20 bg-cream/40 px-3.5 py-2.5 text-base text-plum focus:border-royal focus:bg-surface md:min-h-0 md:text-sm"
               >
                 {CITIES.map((c) => (
                   <option key={c} value={c}>
@@ -163,7 +163,7 @@ export function ProfileModal({ open, user, onClose, onSaved }: ProfileModalProps
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                className="w-full rounded-xl border border-plum/20 bg-cream/40 px-3.5 py-2.5 text-sm text-plum focus:border-royal focus:bg-surface"
+                className="min-h-[44px] w-full rounded-xl border border-plum/20 bg-cream/40 px-3.5 py-2.5 text-base text-plum focus:border-royal focus:bg-surface md:min-h-0 md:text-sm"
               />
             </div>
 
@@ -178,7 +178,7 @@ export function ProfileModal({ open, user, onClose, onSaved }: ProfileModalProps
                 value={budget}
                 onChange={(e) => setBudget(e.target.value)}
                 placeholder="Blank to clear"
-                className="w-full rounded-xl border border-plum/20 bg-cream/40 px-3.5 py-2.5 text-sm text-plum placeholder:text-plum/45 focus:border-royal focus:bg-surface"
+                className="min-h-[44px] w-full rounded-xl border border-plum/20 bg-cream/40 px-3.5 py-2.5 text-base text-plum placeholder:text-plum/45 focus:border-royal focus:bg-surface md:min-h-0 md:text-sm"
               />
             </div>
           </div>
@@ -194,7 +194,7 @@ export function ProfileModal({ open, user, onClose, onSaved }: ProfileModalProps
                     type="button"
                     onClick={() => setDiet(d.value)}
                     aria-pressed={active}
-                    className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                    className={`min-h-[44px] rounded-xl border px-3 py-2.5 text-sm font-semibold transition md:min-h-0 ${
                       active
                         ? 'border-royal bg-royal text-cream shadow-sm'
                         : 'border-plum/15 bg-cream/40 text-plum hover:border-lavender'

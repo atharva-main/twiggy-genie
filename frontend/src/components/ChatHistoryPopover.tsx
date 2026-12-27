@@ -14,35 +14,69 @@ interface ChatHistoryPopoverProps {
   conversations: ConversationSummary[];
   activeId: string | null;
   loading: boolean;
+  variant?: 'header' | 'floating';
   onSelect: (id: string) => void;
   onNewChat: () => void;
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }
 
+const EXIT_MS = 140;
+
 export function ChatHistoryPopover({
   conversations,
   activeId,
   loading,
+  variant = 'header',
   onSelect,
   onNewChat,
   onRename,
   onDelete,
 }: ChatHistoryPopoverProps) {
   const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const visible = open || closing;
+
+  function requestClose() {
+    if (!open || closing) return;
+    setClosing(true);
+    setOpen(false);
+    setEditingId(null);
+    if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = window.setTimeout(() => {
+      setClosing(false);
+    }, EXIT_MS);
+  }
+
+  function toggle() {
+    if (open) {
+      requestClose();
+    } else {
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+      setClosing(false);
+      setOpen(true);
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
       if (confirmDeleteId) return;
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-        setEditingId(null);
+        requestClose();
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -52,7 +86,7 @@ export function ChatHistoryPopover({
         } else if (editingId) {
           setEditingId(null);
         } else {
-          setOpen(false);
+          requestClose();
         }
       }
     };
@@ -62,7 +96,7 @@ export function ChatHistoryPopover({
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, editingId, confirmDeleteId]);
+  });
 
   async function commitRename(id: string) {
     const trimmed = draftTitle.trim();
@@ -97,42 +131,79 @@ export function ChatHistoryPopover({
     <div ref={containerRef} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         aria-expanded={open}
         aria-label="Toggle chat history"
         title="Chat history"
-        className={`flex h-10 w-10 items-center justify-center rounded-xl border transition ${
-          open
-            ? 'border-gold bg-plum text-gold shadow-sm'
-            : 'border-plum/20 bg-surface text-plum hover:border-lavender hover:bg-cream'
+        className={`flex items-center justify-center rounded-xl border transition duration-150 active:scale-90 ${
+          variant === 'floating'
+            ? open
+              ? 'h-11 w-11 border-gold bg-plum text-gold shadow-lg shadow-plum/25'
+              : 'h-11 w-11 border-gold/40 bg-plum text-cream shadow-lg shadow-plum/25 hover:border-gold'
+            : open
+              ? 'h-10 w-10 border-gold bg-gold/20 text-gold shadow-sm'
+              : 'h-10 w-10 border-white/20 bg-white/10 text-cream hover:border-gold/50 hover:bg-white/15'
         }`}
       >
         {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
       </button>
 
-      {open && (
+      {visible && (
         <div
           role="dialog"
           aria-label="Chat conversations"
-          className="absolute left-0 top-12 z-30 flex max-h-[26rem] w-80 flex-col overflow-hidden rounded-2xl border border-plum/20 bg-surface shadow-2xl shadow-plum/25 sm:w-96"
+          className={`absolute z-40 w-[min(320px,calc(100vw-24px))] sm:w-96 ${
+            variant === 'floating' ? 'left-0 top-[54px]' : '-left-3 top-12'
+          } ${
+            closing ? 'animate-popover-exit-left' : 'animate-popover-spring-left'
+          }`}
         >
-          <div className="flex items-center justify-between border-b border-plum/10 bg-plum px-4 py-3 text-cream">
-            <span className="text-sm font-bold">Conversations</span>
+          {/* Smooth anti-aliased SVG caret centered on the menu button, clear of rounded corner */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 12"
+            className={`pointer-events-none absolute -top-[10px] z-10 h-[12px] w-6 overflow-visible ${
+              variant === 'floating' ? 'left-2.5' : 'left-5'
+            }`}
+          >
+            <path
+              d="M0 10C4.5 10 7 6.5 9.8 2.6Q12 -0.2 14.2 2.6C17 6.5 19.5 10 24 10"
+              fill="none"
+              stroke="rgba(210, 180, 91, 0.38)"
+              strokeWidth="2"
+              strokeLinecap="butt"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M0 10C4.5 10 7 6.5 9.8 2.6Q12 -0.2 14.2 2.6C17 6.5 19.5 10 24 10L24 12L0 12Z"
+              fill="var(--color-plum)"
+            />
+          </svg>
 
-            <button
-              type="button"
-              onClick={() => {
-                onNewChat();
-                setOpen(false);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gold px-3 py-1.5 text-xs font-bold text-plum hover:bg-cream"
-            >
-              <MessageSquarePlus className="h-4 w-4" />
-              New chat
-            </button>
-          </div>
+          <div className="relative flex max-h-[26rem] flex-col overflow-hidden rounded-2xl bg-surface shadow-[0_18px_45px_-12px_rgba(42,18,54,0.38),0_0_0_1px_rgba(210,180,91,0.38)]">
+            <div className="flex items-center justify-between border-b border-plum/10 bg-plum px-4 py-3 text-cream">
+              <span
+                className="animate-popover-item text-sm font-bold"
+                style={{ animationDelay: '35ms' }}
+              >
+                Conversations
+              </span>
 
-          <div className="flex-1 overflow-y-auto p-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onNewChat();
+                  requestClose();
+                }}
+                className="animate-popover-item inline-flex items-center gap-1.5 rounded-lg bg-gold px-3 py-1.5 text-xs font-bold text-plum transition hover:bg-cream active:scale-95"
+                style={{ animationDelay: '65ms' }}
+              >
+                <MessageSquarePlus className="h-4 w-4" />
+                New chat
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-2.5">
             {loading && conversations.length === 0 ? (
               <p className="px-3 py-8 text-center text-sm text-plum/60">
                 Loading conversations...
@@ -197,7 +268,7 @@ export function ChatHistoryPopover({
                             type="button"
                             onClick={() => {
                               onSelect(conv.id);
-                              setOpen(false);
+                              requestClose();
                             }}
                             className="min-w-0 flex-1 text-left"
                           >
@@ -246,6 +317,7 @@ export function ChatHistoryPopover({
                 })}
               </ul>
             )}
+            </div>
           </div>
         </div>
       )}

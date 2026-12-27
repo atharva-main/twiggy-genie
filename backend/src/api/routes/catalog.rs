@@ -30,6 +30,7 @@ pub async fn search_restaurants(
                 min_rating: q.min_rating,
                 max_price_band: q.max_price_band,
                 max_eta_minutes: q.max_eta_minutes,
+                sort: q.sort,
                 limit: q.limit,
                 offset: q.offset,
             },

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="432" viewBox="0 0 400 432">
+  <defs>
+    <path id="coffee" d="M18.39,29.94q-4.85,0-8.28-3.35T6.67,18.42V7.78q0-1.15 0.81-1.97T9.44,5H31.08q2.31,0 3.94,1.6t1.64,3.9q0,2.47-1.6,4.32t-3.99,1.85H30.11v1.75q0,4.82-3.44,8.17t-8.28,3.35ZM9.44,13.89H27.33V7.78H9.44v6.11Zm8.94,13.28q3.68,0 6.31-2.53t2.63-6.22V16.67H9.44v1.75q0,3.68 2.63,6.22t6.31,2.53ZM30.11,13.89h0.97q1.26,0 2.03-1.03t0.77-2.35q0-1.15-0.83-1.94T31.08,7.78H30.11v6.11ZM6.67,35V32.22H33.33V35H6.67ZM18.39,16.67Z"/>
+    <path id="drink" d="M10,35V32.22h8.61V22.67L5,7.78V5H35V7.78L21.39,22.67v9.56H30V35H10Zm1.94-23.75H28.06l3.31-3.36H8.64l3.31,3.36ZM20,20.08l5.54-6.06H14.46L20,20.08Zm0,0Z"/>
+    <path id="ice" d="M20,38.33L12.36,23.11q-2.9,0.38-5.13-1.4T5,16.81q0-1.96 1.17-3.72t3.27-2.42q0.69-4.01 3.7-6.51T20,1.67t6.84,2.49t3.72,6.51q2.1,0.65 3.27,2.42T35,16.81q0,3.13-2.31,4.9t-4.97,1.4L20,38.33ZM11.28,20.42q0.71,0 1.35-0.21t1.06-0.62l1.03-1.06l1,0.78q0.99,0.67 2.15,0.89t2.22,0.22t2.12-0.22t2.05-0.89l1.03-0.78l1,1.06q0.42,0.42 1.08,0.62t1.34,0.21q1.4,0 2.47-1.09t1.06-2.52q0-1.28-0.79-2.23t-2.18-1.19l-1.39-0.19l-0.08-1.53q-0.38-3.15-2.5-5.19T20,4.44T14.71,6.48t-2.49,5.19l-0.11,1.53L10.72,13.5q-1.25,0.31-2.1,1.17T7.78,16.81q0,1.43 1.06,2.52t2.44,1.09ZM20,32.14l5.06-9.92l-0.17-0.17q-1.11,0.58-2.4,0.86t-2.4,0.28q-1.26,0-2.56-0.28t-2.35-0.86L15,22.19l5,9.94Zm0-19.69Z"/>
+    <path id="pizza" d="M20,36.67L3.33,11.53q3.57-3 7.81-4.76T20,5t8.85,1.76t7.81,4.77L20,36.67Zm0-4.97L32.97,12.17q-2.9-1.93-6.19-3.16T20,7.78q-3.52,0-6.79,1.23T7.03,12.17L20,31.69ZM17.23,15.84q0.69-0.69 0.69-1.67t-0.69-1.67t-1.67-0.69t-1.67,0.69t-0.69,1.67t0.69,1.67t1.67,0.69t1.67-0.69Zm4.44,8.75q0.69-0.69 0.69-1.67t-0.69-1.67T20,20.56t-1.67,0.69t-0.69,1.67t0.69,1.67T20,25.28t1.67-0.69Zm-1.59,7.11Z"/>
+    <path id="ramen" d="M16,33.89h7.97V31.72l1.69-0.69q2.96-1.22 4.91-3.24t2.78-4.45H6.64q0.83,2.43 2.79,4.47t4.88,3.23L16,31.72v2.17Zm-2.78,2.78V33.53q-4.4-1.75-7.05-5.19T3.33,20.56H6.67V6.67l30-3.33V5.56L17.22,7.72v3.36H36.67v2.22H17.22v7.25H36.67q-0.17,4.33-2.85,7.78q-2.69,3.44-7.06,5.19v3.14H13.22ZM13.06,11.08H15V7.94L13.06,8.18v2.9Zm-4.17,0h1.94V8.42L8.89,8.64v2.44Zm4.17,9.47H15V13.31H13.06v7.25Zm-4.17,0h1.94V13.31H8.89v7.25ZM20,23.33Z"/>
+  </defs>
+  <g fill="#9A6BD3" fill-opacity="0.075">
+    <use href="#coffee" transform="translate(40 36) rotate(-12) scale(0.85) translate(-20 -20)"/>
+    <use href="#drink" transform="translate(120 36) rotate(10) scale(0.85) translate(-20 -20)"/>
+    <use href="#ice" transform="translate(200 36) rotate(-8) scale(0.85) translate(-20 -20)"/>
+    <use href="#pizza" transform="translate(280 36) rotate(14) scale(0.85) translate(-20 -20)"/>
+    <use href="#ramen" transform="translate(360 36) rotate(-6) scale(0.85) translate(-20 -20)"/>
+    <use href="#ice" transform="translate(80 106) rotate(14) scale(0.85) translate(-20 -20)"/>
+    <use href="#pizza" transform="translate(160 106) rotate(-4) scale(0.85) translate(-20 -20)"/>
+    <use href="#ramen" transform="translate(240 106) rotate(18) scale(0.85) translate(-20 -20)"/>
+    <use href="#coffee" transform="translate(320 106) rotate(-2) scale(0.85) translate(-20 -20)"/>
+    <use href="#drink" transform="translate(0 106) rotate(-8) scale(0.85) translate(-20 -20)"/>
+    <use href="#drink" transform="translate(400 106) rotate(-8) scale(0.85) translate(-20 -20)"/>
+    <use href="#ramen" transform="translate(40 183) rotate(-11) scale(0.85) translate(-20 -20)"/>
+    <use href="#coffee" transform="translate(120 183) rotate(11) scale(0.85) translate(-20 -20)"/>
+    <use href="#drink" transform="translate(200 183) rotate(-9) scale(0.85) translate(-20 -20)"/>
+    <use href="#ice" transform="translate(280 183) rotate(-15) scale(0.85) translate(-20 -20)"/>
+    <use href="#pizza" transform="translate(360 183) rotate(7) scale(0.85) translate(-20 -20)"/>
+    <use href="#drink" transform="translate(80 251) rotate(16) scale(0.85) translate(-20 -20)"/>
+    <use href="#ice" transform="translate(160 251) rotate(-4) scale(0.85) translate(-20 -20)"/>
+    <use href="#pizza" transform="translate(240 251) rotate(-10) scale(0.85) translate(-20 -20)"/>
+    <use href="#ramen" transform="translate(320 251) rotate(12) scale(0.85) translate(-20 -20)"/>
+    <use href="#coffee" transform="translate(0 251) rotate(-6) scale(0.85) translate(-20 -20)"/>
+    <use href="#coffee" transform="translate(400 251) rotate(-6) scale(0.85) translate(-20 -20)"/>
+    <use href="#pizza" transform="translate(40 326) rotate(-11) scale(0.85) translate(-20 -20)"/>
+    <use href="#ramen" transform="translate(120 326) rotate(-17) scale(0.85) translate(-20 -20)"/>
+    <use href="#coffee" transform="translate(200 326) rotate(5) scale(0.85) translate(-20 -20)"/>
+    <use href="#drink" transform="translate(280 326) rotate(-13) scale(0.85) translate(-20 -20)"/>
+    <use href="#ice" transform="translate(360 326) rotate(9) scale(0.85) translate(-20 -20)"/>
+    <use href="#ice" transform="translate(80 393) rotate(-9) scale(0.85) translate(-20 -20)"/>
+    <use href="#pizza" transform="translate(160 393) rotate(13) scale(0.85) translate(-20 -20)"/>
+    <use href="#ramen" transform="translate(240 393) rotate(-5) scale(0.85) translate(-20 -20)"/>
+    <use href="#coffee" transform="translate(320 393) rotate(17) scale(0.85) translate(-20 -20)"/>
+    <use href="#drink" transform="translate(0 393) rotate(-3) scale(0.85) translate(-20 -20)"/>
+    <use href="#drink" transform="translate(400 393) rotate(-3) scale(0.85) translate(-20 -20)"/>
+  </g>
+</svg>

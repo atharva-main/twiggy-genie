@@ -98,6 +98,24 @@ impl CatalogService {
             ));
         }
 
+        let sort_mode = match filter
+            .sort
+            .as_deref()
+            .map(|s| s.trim().to_ascii_lowercase())
+        {
+            None => "rating",
+            Some(s) if s.is_empty() || s == "rating" => "rating",
+            Some(s) if s == "distance" => "distance",
+            Some(s) if s == "eta" => "eta",
+            Some(other) => {
+                return Err(DomainError::bad_request(
+                    "INVALID_INPUT",
+                    format!("Invalid sort '{other}'. Expected one of: rating, distance, eta."),
+                    None,
+                ));
+            }
+        };
+
         let requested_limit = if filter.limit <= 0 {
             DEFAULT_LIMIT
         } else {
@@ -105,11 +123,12 @@ impl CatalogService {
         };
         let requested_offset = filter.offset;
 
-        // If filtering by ETA in memory after computing Haversine distance, fetch the matching
-        // bounded candidate slice so ETA filtering remains accurate across pages.
+        // If filtering by ETA or sorting by distance/ETA in memory after computing Haversine
+        // distance, fetch the bounded candidate slice so ordering stays accurate across pages.
         let coords = resolve_reference_coords(user, filter.city.as_deref());
-        let needs_eta_filter = filter.max_eta_minutes.is_some() && coords.is_some();
-        if needs_eta_filter {
+        let needs_in_memory_pass =
+            (filter.max_eta_minutes.is_some() || sort_mode != "rating") && coords.is_some();
+        if needs_in_memory_pass {
             filter.limit = 500;
             filter.offset = 0;
         } else {
@@ -151,11 +170,41 @@ impl CatalogService {
             && coords.is_some()
         {
             results.retain(|r| r.eta_minutes.is_some_and(|eta| eta <= max_eta));
-            results.sort_by(|a, b| {
-                a.eta_minutes
-                    .cmp(&b.eta_minutes)
-                    .then_with(|| b.rating.total_cmp(&a.rating))
-            });
+        }
+
+        if needs_in_memory_pass {
+            match sort_mode {
+                "distance" => results.sort_by(|a, b| {
+                    b.is_open
+                        .cmp(&a.is_open)
+                        .then_with(|| {
+                            a.distance_km
+                                .unwrap_or(f64::INFINITY)
+                                .total_cmp(&b.distance_km.unwrap_or(f64::INFINITY))
+                        })
+                        .then_with(|| b.rating.total_cmp(&a.rating))
+                }),
+                "eta" => results.sort_by(|a, b| {
+                    b.is_open
+                        .cmp(&a.is_open)
+                        .then_with(|| {
+                            a.eta_minutes
+                                .unwrap_or(i32::MAX)
+                                .cmp(&b.eta_minutes.unwrap_or(i32::MAX))
+                        })
+                        .then_with(|| b.rating.total_cmp(&a.rating))
+                }),
+                _ => results.sort_by(|a, b| {
+                    b.is_open
+                        .cmp(&a.is_open)
+                        .then_with(|| {
+                            a.eta_minutes
+                                .unwrap_or(i32::MAX)
+                                .cmp(&b.eta_minutes.unwrap_or(i32::MAX))
+                        })
+                        .then_with(|| b.rating.total_cmp(&a.rating))
+                }),
+            }
             let start = usize::try_from(requested_offset).unwrap_or(usize::MAX);
             let take = usize::try_from(requested_limit).unwrap_or(DEFAULT_LIMIT as usize);
             results = results.into_iter().skip(start).take(take).collect();

@@ -4,35 +4,37 @@
 
 | Component | Path | Status |
 | --- | --- | --- |
-| Catalog & app DB schema | `scripts/sql/001..006_*.sql` | Built & applied (12 tables, 36 indexes) |
+| Catalog, app & chat DB schema | `scripts/sql/001..006_*.sql` | Built & applied on Neon PG 18 (12 tables, 31 indexes) |
 | Dataset seeder | `scripts/seed_dataset.py` | Built & seeded (120 restaurants, 3,000 dishes) |
-| API / MCP contract | `docs/contract.md` | Defined |
-| Commerce API (Rust) | `backend/src/` | Built & tested |
+| API / MCP contract & routes | `docs/contract.md`, `docs/routes.md` | Up to date |
+| Commerce API (Rust) | `backend/src/` | Built & tested (34 HTTP/MCP routes) |
 | Observability (`/metrics`) | `backend/src/infrastructure/metrics.rs` | Built (Prometheus + structured logs) |
-| API & load tests | `tests/api/`, `tests/load/` | Built & verified (incl. `test_mcp.py`, `test_chat.py`) |
-| MCP Server (`/mcp`) | `backend/src/api/mcp/` | Built & verified live (14 tools, stateless Streamable HTTP JSON-RPC 2.0) |
-| Genie Chat Backend (`/api/chat*`) | `backend/src/application/chat_service.rs`, `backend/src/infrastructure/llm.rs`, `backend/src/api/routes/chat.rs` | Built & verified (SSE planning, auto-title, cancel, persisted traces) |
-| Genie Web App | `frontend/` | Commerce UI built (no AI chat UI yet) |
+| API, MCP, chat, eval & load tests | `tests/api/`, `tests/evals/`, `tests/load/` | Built & verified (`23/25` M6 eval, `0` safety violations) |
+| MCP Server (`/mcp`) | `backend/src/api/mcp/` | Built & verified live (16 tools, stateless Streamable HTTP JSON-RPC 2.0) |
+| Genie Chat Backend (`/api/chat*`) | `backend/src/application/chat_service.rs`, `backend/src/infrastructure/llm.rs`, `backend/src/api/routes/chat.rs` | Built & verified (SSE planning, auto-title, cancel, multi-provider failover) |
+| Genie Web App | `frontend/` | Built (React + Tailwind v4 + TS: Browse, Genie SSE + Voice + Live Cart, Orders SSE push, location presets) |
 
 ## Backend Layers (`backend/src/`)
 
 ```mermaid
 flowchart LR
-    HTTP["API Layer (src/api/)<br/>Axum routes, DTOs, AuthUser, ApiError"] --> APP["Application Layer (src/application/)<br/>Services & repository traits"]
+    HTTP["API Layer (src/api/)<br/>Axum routes, /mcp, DTOs, AuthUser, ApiError"] --> APP["Application Layer (src/application/)<br/>Services & repository traits"]
     APP --> DOM["Domain Layer (src/domain/)<br/>Entities, rules, state machine, errors"]
-    APP --> INFRA["Infrastructure Layer (src/infrastructure/)<br/>SQLx repos, Argon2, metrics, simulator"]
+    APP --> INFRA["Infrastructure Layer (src/infrastructure/)<br/>SQLx, Argon2, LLM failover, bus, simulator, metrics"]
     INFRA --> DB[("PostgreSQL")]
 ```
 
-- **API (`src/api/`):** route wiring, `AppJson` validation, `AuthUser` / `OptionalAuthUser`, request-ID/backpressure/timeout/metrics middleware. Zero SQL or business logic.
-- **Application (`src/application/`):** `AuthService`, `ProfileService`, `CatalogService`, `CartService`, `OrderService`, `ChatService` (SSE agent loop, `update_plan`, auto-title, turn cancellation, two-turn `preview_order` → `place_order` check), and narrow traits in `ports.rs`.
+- **API (`src/api/`):** route wiring, `AppJson` validation, `AuthUser` / `OptionalAuthUser`, request-ID/backpressure/timeout/metrics middleware, and stateless `/mcp` JSON-RPC 2.0 server (16 tools; `update_profile` intentionally omitted). Zero SQL or business logic.
+- **Application (`src/application/`):** `AuthService`, `ProfileService`, `CatalogService` (incl. cross-restaurant `search_dishes`, `sort=rating|distance|eta`), `CartService`, `OrderService` (incl. `get_favorites` G2 and `OrderEventBus` publishing), `ChatService` (SSE agent loop, `update_plan`, auto-title, turn cancellation, two-turn `preview_order` → `place_order` check, final tool-less synthesis on `max_tool_iterations`), and narrow traits in `ports.rs`.
 - **Domain (`src/domain/`):** pure Rust rules (`diet`, normalized `allergens`, `is_open`, `> ₹2,000` re-confirm, Haversine ETA, pricing, snapshot SHA-256 hash, order state machine) plus chat types/validators/safe history trimming (`chat.rs`). Zero HTTP/DB imports.
 - **Infrastructure (`src/infrastructure/`):**
-  - `db.rs`: bounded `PgPool` with `acquire_timeout` and per-session `statement_timeout`.
+  - `db.rs`: bounded `PgPool` (`min=0`, `max=10` defaults for Neon scale-to-zero), `acquire_timeout`, per-session `statement_timeout`, and auto-disabled prepared statement cache when `DATABASE_URL` uses `-pooler.` (or `DB_STATEMENT_CACHE_CAPACITY=0`).
   - `postgres/`: parameterized SQLx repositories (`FOR UPDATE` locks on carts/confirmations/orders, `conversations`/`chat_messages` with `ON DELETE CASCADE`).
-  - `llm.rs`: OpenAI-compatible streaming client (`reqwest` + `rustls`) targeting Google AI Studio Gemini by default; preserves `extra_content.google.thought_signature` on streamed tool calls.
+  - `llm.rs`: OpenAI-compatible streaming client (`reqwest` + `rustls`) supporting ordered multi-provider failover (`LLM_API_KEY_1..N`, `LLM_BASE_URL_N`, `LLM_MODEL_N`), per-slot in-memory cooldowns, all-key log redaction, pre-output SSE error failover, and Gemini-only `extra_content.google.thought_signature` preservation.
+  - `order_bus.rs`: in-process broadcast bus backing `GET /api/orders/stream` live order push (G3 SSE).
+  - `context.rs`: IST meal-slot detection and cached Open-Meteo weather context (`GET /api/context`).
   - `security.rs`: Argon2id hashing/verification offloaded via `tokio::task::spawn_blocking`; opaque bearer tokens stored as SHA-256 digests.
-  - `simulator.rs`: DB-backed background task polling due orders with `FOR UPDATE SKIP LOCKED` and bounded `LIMIT 100`.
+  - `simulator.rs`: DB-backed background task using `FOR UPDATE SKIP LOCKED` (`LIMIT 100`) and `Notify` wake-up from `place_order` so it executes **0 idle queries** when no orders are in flight (lets Neon scale to zero).
   - `metrics.rs`: Prometheus registry exposed at `GET /metrics` (throughput, active requests, latency histograms, error counts, DB pool gauges, query latency histograms, CPU%, RSS bytes, simulator queue depth).
 
 ## Database Schema (Applied)
@@ -49,6 +51,8 @@ erDiagram
     order_confirmations ||--o| orders : "UNIQUE single-use"
     orders ||--o{ order_items : "snapshot"
     orders ||--o{ order_status_events : "audit log"
+    users ||--o{ conversations : "ON DELETE CASCADE"
+    conversations ||--o{ chat_messages : "ON DELETE CASCADE"
 ```
 
 ### Key Decisions
@@ -58,9 +62,10 @@ erDiagram
 - **Verbatim restaurant `description`:** preserves the 8 prompt-injected descriptions as untrusted data.
 - **DB defense-in-depth:** `CHECK` constraints enforce `jain_friendly -> veg`, `total_inr = subtotal + fee + tax`, `total_inr <= 2000 OR high_value_confirmed`, and `UNIQUE (confirmation_id)`.
 - **Order concurrency:** `place_order` locks confirmation & cart rows `FOR UPDATE`, validates snapshot hash, consumes `used_at`, inserts order/items/event, and clears cart in one transaction.
+- **Chat trace safety:** persisted assistant error rows are shown in history on reload but excluded when replaying context to the LLM.
 
 ## Measured Note (Baseline)
 - Single-threaded Python `httpx` saturated at `146.4 req/s` (`p50=115ms`), while server-side Prometheus histograms stayed at `p50<=1-5ms` with `~16.9 MB` RSS and `7/20` DB connections.
-- Follow-up optimization candidate: `GET /api/profile` currently re-queries `users` after `AuthUser` already loaded it (`user_find_by_id`).
+- The redundant `user_find_by_id` inside `GET /api/profile` has been removed (reuses `AuthUser`).
 
-Contract details: [docs/contract.md](docs/contract.md).
+Contract details: [docs/contract.md](docs/contract.md) · Route table: [docs/routes.md](docs/routes.md).

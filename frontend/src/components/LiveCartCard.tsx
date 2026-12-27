@@ -76,7 +76,7 @@ export function LiveCartCard({
           highlightPulse ? 'border-gold ring-2 ring-gold/60' : 'border-plum/15'
         }`}
       >
-        <div className="flex items-center justify-between bg-plum px-5 py-4 text-cream">
+        <div className="flex items-center justify-between border-b border-gold/35 bg-plum px-5 py-4 text-cream">
           <div className="flex min-w-0 items-center gap-2.5">
             {preview ? (
               <ShieldCheck className="h-5 w-5 shrink-0 text-gold" />
