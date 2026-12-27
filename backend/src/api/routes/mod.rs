@@ -26,6 +26,7 @@ pub fn build_router(state: AppState) -> Router {
     let body_limit = RequestBodyLimitLayer::new(state.max_body_bytes);
 
     Router::new()
+        .route("/ping", get(system::ping))
         .route("/health", get(system::health))
         .route("/metrics", get(system::metrics))
         .route("/api/auth/signup", post(auth::signup))

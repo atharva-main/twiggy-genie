@@ -1,5 +1,6 @@
 | Method | Route | Auth | Definition |
 | --- | --- | --- | --- |
+| `GET` | `/ping` | Public | Lightweight DB-free liveness / keep-alive check (returns `200 ok`; does not wake Neon). |
 | `GET` | `/health` | Public | Liveness and PostgreSQL readiness check. |
 | `GET` | `/metrics` | Public | Prometheus metrics (throughput, latency histograms, errors, DB pool, CPU, RSS, simulator depth). |
 | `POST` | `/api/auth/signup` | Public | Register a new user with dietary profile and return a bearer token + user. |

@@ -1,4 +1,4 @@
-//! Route handlers for `/health` and `/metrics`.
+//! Route handlers for `/ping`, `/health`, and `/metrics`.
 
 use axum::Json;
 use axum::extract::State;
@@ -10,6 +10,11 @@ use crate::api::dto::HealthResponse;
 use crate::api::error::ApiError;
 use crate::api::state::AppState;
 use crate::infrastructure::db;
+
+/// Lightweight DB-free liveness check (keeps serverless hosts warm without waking Postgres).
+pub async fn ping() -> (StatusCode, &'static str) {
+    (StatusCode::OK, "ok")
+}
 
 pub async fn health(State(state): State<AppState>) -> Response {
     match db::health_check(&state.pool).await {
