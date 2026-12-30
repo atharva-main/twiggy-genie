@@ -5,7 +5,7 @@
 | Component | Path | Status |
 | --- | --- | --- |
 | Catalog, app & chat DB schema | `scripts/sql/001..007_*.sql` | Built & applied on local & Neon PG 18 (12 tables, 31 indexes, `image_key` columns) |
-| Dataset & image seeders | `scripts/seed_dataset.py`, `scripts/process_images.py`, `scripts/seed_image_keys.py` | Built & seeded (120 restaurants, 3,000 dishes, curated `image_key` + hashed AVIF/WebP) |
+| Dataset & image seeders | `scripts/seed_dataset.py`, `scripts/seed_image_keys.py` | Built & seeded (120 restaurants, 3,000 dishes, curated `image_key` from `frontend/public/images/`) |
 | API / MCP contract & routes | `docs/contract.md`, `docs/routes.md` | Up to date |
 | Commerce API (Rust) | `backend/src/` | Built & tested (34 HTTP/MCP routes) |
 | Observability (`/metrics`) | `backend/src/infrastructure/metrics.rs` | Built (Prometheus + structured logs) |
@@ -63,7 +63,7 @@ erDiagram
 - **DB defense-in-depth:** `CHECK` constraints enforce `jain_friendly -> veg`, `total_inr = subtotal + fee + tax`, `total_inr <= 2000 OR high_value_confirmed`, and `UNIQUE (confirmation_id)`.
 - **Order concurrency:** `place_order` locks confirmation & cart rows `FOR UPDATE`, validates snapshot hash, consumes `used_at`, inserts order/items/event, and clears cart in one transaction.
 - **Image keys & real price stats:** additive nullable `image_key` on `restaurants`, `dishes`, `CartRestaurantInfo`, and `CartItemDetail` (logical keys such as `dishes/street-food/vada-pav-5`, never blobs or full URLs); `search_restaurants` / `get_restaurant` also compute `min_price_inr`, `max_price_inr`, and `avg_price_inr` from the existing `LEFT JOIN dishes` (`price_band` preserved for contract compatibility).
-- **Content-hashed static assets:** `scripts/process_images.py` outputs 8-char SHA-256 hashed AVIF/WebP pairs (`frontend/public/images/`) and maps logical keys in `frontend/src/dishImages.ts` (`VITE_IMAGE_BASE_URL` for R2/CDN in prod, zero image bytes served by Rust). Raw source photos under `assets/dish-images/` are gitignored.
+- **Content-hashed static assets:** encoded 8-char SHA-256 hashed AVIF/WebP pairs live in `frontend/public/images/` and map logical keys in `frontend/src/dishImages.ts` (`VITE_IMAGE_BASE_URL` for R2/CDN in prod, zero image bytes served by Rust). `scripts/seed_image_keys.py` reads directly from `frontend/public/images/dishes/` with zero extra dependencies; raw photos and local fetch/encode scripts are gitignored.
 - **Chat trace safety:** persisted assistant error rows are shown in history on reload but excluded when replaying context to the LLM.
 
 ## Measured Note (Baseline)

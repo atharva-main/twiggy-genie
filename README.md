@@ -29,8 +29,7 @@ foreach ($f in $files) { psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f $f }
 
 pip install -r scripts/requirements.txt
 python scripts/seed_dataset.py
-python scripts/process_images.py      # Encodes raw dish images -> content-hashed AVIF/WebP in frontend/public/images/
-python scripts/seed_image_keys.py --env-keys DATABASE_URL --reseed
+python scripts/seed_image_keys.py     # Pins image_key from committed frontend/public/images/
 ```
 
 Tables: `restaurants`, `dishes`, `users`, `auth_tokens`, `carts`, `cart_items`, `order_confirmations`, `orders`, `order_items`, `order_status_events`, `conversations`, `chat_messages`.
@@ -127,7 +126,7 @@ npm --prefix frontend run build  # Type-check & production build
   - **`Browse`** — compact layered hero with radial glow, safety profile pills, `Open now` / `Fastest` ticket card, `/` search shortcut, quick-search chips, horizontal cuisine rail, `Top Highlights`, `All Restaurants` with `SortDropdown` + `FilterPopover` (no skeleton flash, FLIP add/remove/reflow animations), pinned `image_key` covers & real dish price ranges (`min_price_inr`–`max_price_inr`), `MenuView` with `Explore the menu` category tabs/sort/`MenuFilterPopover` & optimistic morphing Add-to-Cart rolling stepper, and slide-over `CartDrawer` / `ProfileModal` (desktop side drawer + mobile swipe-down bottom sheet) with dish thumbnails & inline 2-step checkout (`OrderPreviewPanel`)
   - **`Genie`** — dedicated SSE chat page with agentic task planning (`plan` checklist, StrictMode-safe settlement), staggered 3-dot wave thinking indicator, collapsible `tool_call`/`tool_result` trace, `☰` history popover (hover rename/delete), Stop/cancel, offline banner + rate-limit retry UI, **"Your usuals"** chips with dish thumbnails (G2), browser Voice STT mic (`en-IN`) + TTS speaker toggle, Hinglish sample prompt, and docked `Live Cart` card (dish thumbnails, inline checkout, active order card)
   - **`Orders`** — status filter pills (`All`/`Active`/`Delivered`/`Cancelled`), thumbnail-stacked order cards, sticky detail panel with connected icon stepper, connected status history timeline, copyable order ID, **G3 live SSE order push** (`GET /api/orders/stream` with reconnect + fallback polling), and cancel
-- **Images & CDN:** content-hashed dual AVIF (`~2.65 MB`) + WebP (`~3.97 MB`) assets under `frontend/public/images/` (`640×360` cards, `220×220` cuisine thumbs); raw sources in `assets/dish-images/` are gitignored. Set `VITE_IMAGE_BASE_URL` in production to serve from Cloudflare R2 / CDN (`Cache-Control: public, max-age=31536000, immutable`) without changing DB `image_key` values.
+- **Images & CDN:** content-hashed dual AVIF (`~2.65 MB`) + WebP (`~3.97 MB`) assets committed under `frontend/public/images/` (`640×360` cards, `220×220` cuisine thumbs); run `python scripts/seed_image_keys.py` (reads `DATABASE_URL` and only needs `psycopg`) to populate `image_key`. Raw photo sources and private fetch/encode scripts are gitignored. Set `VITE_IMAGE_BASE_URL` in production to serve from Cloudflare R2 / CDN (`Cache-Control: public, max-age=31536000, immutable`) without changing DB `image_key` values.
 - **Testing without LLM:** toggle **`Sim mode`** inside the Genie chat header to simulate backend SSE events while calling real catalog, cart, preview, and order APIs (`localStorage`-isolated chat history)
 - **Theme:** Swappable `@theme` tokens in `frontend/src/index.css` (`#2A1236`, `#5E2A84`, `#9A6BD3`, `#D2B45B`, `#F6F0E2`)
 

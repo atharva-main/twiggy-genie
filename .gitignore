@@ -51,3 +51,6 @@ docs/*
 !docs/routes.md
 dataset/
 /assets/dish-images/
+/scripts/fetch_dish_images.py
+/scripts/process_images.py
+

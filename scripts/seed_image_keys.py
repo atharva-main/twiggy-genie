@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Apply migration 007 and pin curated logical `image_key` values in PostgreSQL.
 
+Standalone script (requires only `psycopg` — no Pillow, requests, or raw images needed).
+Scans the committed assets under `frontend/public/images/dishes/` (stripping content
+hashes like `.793f8956`) to derive logical DB keys such as `dishes/street-food/vada-pav-5`.
+
 Matches restaurant covers by restaurant NAME theme first (e.g. "Biryani Express" -> biryani,
 "Sweet Corner" -> desserts, "Chaat Hub" -> chaat/street snacks, "Dosa Cafe" -> dosa,
 "Dragon Hub" -> chinese, "Coastal Point" -> seafood, "Green Cafe" -> healthy,
@@ -8,37 +12,210 @@ Matches restaurant covers by restaurant NAME theme first (e.g. "Biryani Express"
 "Tadka Cafe" -> north indian), falling back to the restaurant's cuisine pool for
 generic names (Desi, Masala, Royal, Spice, Urban).
 
-Uses `COVER_PRIORITY_BY_CUISINE` and `EXCLUDED_COVERS` from `scripts/process_images.py`
-so newest/cleanest photos go to the highest-rated open spots first and ugly images are skipped.
-
 Usage:
+    # Uses DATABASE_URL from environment or .env:
+    python scripts/seed_image_keys.py
+
+    # Explicit target(s) from .env / environment:
     python scripts/seed_image_keys.py --env-keys DATABASE_URL LOCAL_DATABASE_URL --reseed
-    python scripts/seed_image_keys.py --env-keys DATABASE_URL --dry-run
+
+    # Preview without writing:
+    python scripts/seed_image_keys.py --dry-run
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+PUBLIC_DISHES_DIR = ROOT / "frontend" / "public" / "images" / "dishes"
+MIGRATION_PATH = ROOT / "scripts" / "sql" / "007_add_image_keys.sql"
 
-from process_images import (  # noqa: E402
-    CUISINE_DISPLAY_NAME,
-    EXCLUDED_COVERS,
-    IMAGE_EXTS,
-    RAW_DIR,
-    VARIANT_FILE_RE,
-    order_cover_stems,
+ENCODED_EXTS = {".avif", ".webp"}
+HASHED_STEM_RE = re.compile(r"^(.+?)(?:\.[0-9a-f]{8})?$")
+VARIANT_FILE_RE = re.compile(r"^(.+?)-(\d+)$")
+VARIANT_SUFFIX_RE = re.compile(r"\s*\((Regular|Large|Special|Combo)\)\s*$", re.I)
+
+CUISINE_DISPLAY_NAME = {
+    "biryani": "Biryani",
+    "chinese": "Chinese",
+    "desserts": "Desserts",
+    "healthy": "Healthy",
+    "north-indian": "North Indian",
+    "seafood": "Seafood",
+    "south-indian": "South Indian",
+    "street-food": "Street Food",
+}
+DISPLAY_TO_SLUG = {v: k for k, v in CUISINE_DISPLAY_NAME.items()}
+
+# Visually reviewed exclusions: buffet chafing trays, airplane meals, raw ingredients,
+# mismatched subjects, bare-hand closeups, B&W shots, and blurry/washed-out plates.
+EXCLUDED_COVERS: frozenset[str] = frozenset(
+    {
+        "veg-dum-biryani-1",
+        "veg-dum-biryani-2",
+        "mutton-biryani-2",
+        "veg-hakka-noodles-3",
+        "egg-fried-rice-2",
+        "egg-fried-rice-3",
+        "veg-manchurian-1",
+        "peanut-chikki-1",
+        "peanut-chikki-2",
+        "chocolate-brownie-3",
+        "quinoa-salad-2",
+        "sprouts-chaat-2",
+        "sprouts-chaat-3",
+        "grilled-chicken-bowl-2",
+        "grilled-chicken-bowl-3",
+        "paneer-tikka-salad-1",
+        "aloo-paratha-2",
+        "dal-makhani-2",
+        "jeera-rice-2",
+        "jeera-rice-3",
+        "rogan-josh-1",
+        "chole-bhature-3",
+        "prawn-curry-1",
+        "crab-masala-2",
+        "crab-masala-3",
+        "fish-fry-2",
+        "masala-dosa-1",
+        "medu-vada-2",
+        "rava-upma-1",
+        "pani-puri-1",
+        "bhel-puri-1",
+        "bhel-puri-3",
+        "pav-bhaji-2",
+        "pav-bhaji-3",
+        "dabeli-2",
+        "dabeli-3",
+    }
 )
 
-MIGRATION_PATH = ROOT / "scripts" / "sql" / "007_add_image_keys.sql"
-DISPLAY_TO_SLUG = {v: k for k, v in CUISINE_DISPLAY_NAME.items()}
-VARIANT_SUFFIX_RE = re.compile(r"\s*\((Regular|Large|Special|Combo)\)\s*$", re.I)
+# Latest/strongest hero shots first per cuisine.
+COVER_PRIORITY_BY_CUISINE: dict[str, list[str]] = {
+    "biryani": [
+        "hyderabadi-chicken-biryani-4",
+        "paneer-biryani-1",
+        "egg-biryani-3",
+        "hyderabadi-chicken-biryani-3",
+        "hyderabadi-chicken-biryani-1",
+        "egg-biryani-2",
+        "mutton-biryani-3",
+        "veg-dum-biryani-3",
+        "mutton-biryani-1",
+        "hyderabadi-chicken-biryani-2",
+        "egg-biryani-1",
+    ],
+    "chinese": [
+        "veg-hakka-noodles-4",
+        "schezwan-fried-rice-4",
+        "veg-manchurian-4",
+        "veg-hakka-noodles-2",
+        "veg-hakka-noodles-1",
+        "chilli-paneer-3",
+        "kung-pao-chicken-2",
+        "schezwan-fried-rice-2",
+        "chilli-paneer-2",
+        "veg-manchurian-3",
+        "schezwan-fried-rice-1",
+        "kung-pao-chicken-3",
+        "chilli-paneer-1",
+        "schezwan-fried-rice-3",
+        "kung-pao-chicken-1",
+        "egg-fried-rice-1",
+        "veg-manchurian-2",
+    ],
+    "desserts": [
+        "gulab-jamun-1",
+        "gulab-jamun-3",
+        "rasmalai-3",
+        "fruit-custard-2",
+        "chocolate-brownie-2",
+        "peanut-chikki-3",
+        "chocolate-brownie-1",
+        "gulab-jamun-2",
+        "rasmalai-2",
+        "rasmalai-1",
+        "fruit-custard-1",
+    ],
+    "healthy": [
+        "paneer-tikka-salad-3",
+        "grilled-chicken-bowl-1",
+        "paneer-tikka-salad-2",
+        "sprouts-chaat-1",
+        "millet-khichdi-1",
+        "quinoa-salad-1",
+    ],
+    "north-indian": [
+        "north-indian-thali-2",
+        "palak-paneer-1",
+        "chole-bhature-4",
+        "north-indian-thali-1",
+        "kadai-paneer-1",
+        "dal-makhani-1",
+        "butter-chicken-1",
+        "chole-bhature-1",
+        "chole-bhature-2",
+        "rogan-josh-2",
+        "paneer-butter-masala-2",
+        "jeera-rice-1",
+        "aloo-paratha-1",
+        "paneer-butter-masala-3",
+        "dal-makhani-3",
+    ],
+    "seafood": [
+        "veg-thali-coastal-4",
+        "prawn-curry-2",
+        "veg-thali-coastal-3",
+        "crab-masala-1",
+        "fish-fry-3",
+        "fish-fry-1",
+        "veg-thali-coastal-2",
+        "veg-thali-coastal-1",
+    ],
+    "south-indian": [
+        "masala-dosa-3",
+        "idli-sambar-4",
+        "mysore-masala-dosa-1",
+        "medu-vada-3",
+        "masala-dosa-2",
+        "lemon-rice-3",
+        "chettinad-chicken-2",
+        "mysore-masala-dosa-2",
+        "rava-upma-3",
+        "idli-sambar-1",
+        "chettinad-chicken-1",
+        "medu-vada-1",
+        "idli-sambar-3",
+        "lemon-rice-1",
+        "idli-sambar-2",
+        "rava-upma-2",
+        "lemon-rice-2",
+        "chettinad-chicken-3",
+    ],
+    "street-food": [
+        "vada-pav-5",
+        "vada-pav-4",
+        "samosa-1",
+        "samosa-2",
+        "pani-puri-3",
+        "dabeli-1",
+        "pav-bhaji-1",
+        "chicken-kathi-roll-3",
+        "pani-puri-2",
+        "vada-pav-1",
+        "vada-pav-3",
+        "vada-pav-2",
+        "chicken-kathi-roll-2",
+        "bhel-puri-2",
+        "chicken-kathi-roll-1",
+    ],
+}
 
 # (theme_name, keyword_regex, explicit_keys_or_cuisine_slug)
 NAME_THEME_RULES: list[tuple[str, re.Pattern[str], str | list[str]]] = [
@@ -102,6 +279,13 @@ NAME_THEME_RULES: list[tuple[str, re.Pattern[str], str | list[str]]] = [
 ]
 
 
+def order_cover_stems(cuisine_slug: str, stems: list[str]) -> list[str]:
+    allowed = [s for s in stems if s not in EXCLUDED_COVERS] or list(stems)
+    priority = COVER_PRIORITY_BY_CUISINE.get(cuisine_slug, [])
+    rank = {stem: i for i, stem in enumerate(priority)}
+    return sorted(allowed, key=lambda s: (rank.get(s, len(priority)), s))
+
+
 def slugify_dish_name(name: str) -> str:
     stripped = VARIANT_SUFFIX_RE.sub("", name).lower().strip()
     return re.sub(r"^-+|-+$", "", re.sub(r"[^a-z0-9]+", "-", stripped))
@@ -120,38 +304,42 @@ def load_dotenv(path: Path) -> dict[str, str]:
     return values
 
 
-def scan_raw_inventory() -> tuple[dict[str, list[str]], dict[str, list[str]], set[str]]:
-    """Return (ordered cover keys by cuisine_slug, ordered dish keys by base_slug, all valid keys)."""
-    cuisine_stems: dict[str, list[str]] = defaultdict(list)
-    dish_keys_raw: dict[str, list[tuple[str, str]]] = defaultdict(list)
+def scan_public_images() -> tuple[dict[str, list[str]], dict[str, list[str]], set[str]]:
+    """Scan committed `frontend/public/images/dishes/` for logical image keys."""
+    if not PUBLIC_DISHES_DIR.is_dir():
+        raise FileNotFoundError(f"Committed image directory not found: {PUBLIC_DISHES_DIR}")
+
+    cuisine_stems: dict[str, set[str]] = defaultdict(set)
+    dish_keys_raw: dict[str, dict[str, str]] = defaultdict(dict)
     all_keys: set[str] = set()
 
-    for cuisine_dir in sorted(p for p in RAW_DIR.iterdir() if p.is_dir()):
+    for cuisine_dir in sorted(p for p in PUBLIC_DISHES_DIR.iterdir() if p.is_dir()):
         cuisine_slug = cuisine_dir.name
         if cuisine_slug not in CUISINE_DISPLAY_NAME:
             continue
-        for src in sorted(
-            p for p in cuisine_dir.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTS
+        for asset in sorted(
+            p for p in cuisine_dir.iterdir() if p.is_file() and p.suffix.lower() in ENCODED_EXTS
         ):
-            m = VARIANT_FILE_RE.match(src.stem)
-            base_slug = m.group(1) if m else src.stem
-            variant_num = m.group(2) if m else "1"
-            logical_stem = f"{base_slug}-{variant_num}"
+            hm = HASHED_STEM_RE.match(asset.stem)
+            logical_stem = hm.group(1) if hm else asset.stem
+            vm = VARIANT_FILE_RE.match(logical_stem)
+            base_slug = vm.group(1) if vm else logical_stem
             logical_key = f"dishes/{cuisine_slug}/{logical_stem}"
+
             all_keys.add(logical_key)
-            cuisine_stems[cuisine_slug].append(logical_stem)
-            dish_keys_raw[base_slug].append((logical_stem, logical_key))
+            cuisine_stems[cuisine_slug].add(logical_stem)
+            dish_keys_raw[base_slug][logical_stem] = logical_key
 
     covers_by_cuisine: dict[str, list[str]] = {}
     for cuisine_slug, stems in cuisine_stems.items():
-        ordered = order_cover_stems(cuisine_slug, stems)
+        ordered = order_cover_stems(cuisine_slug, sorted(stems))
         covers_by_cuisine[cuisine_slug] = [f"dishes/{cuisine_slug}/{s}" for s in ordered]
 
     dishes_by_slug: dict[str, list[str]] = {}
-    for base_slug, items in dish_keys_raw.items():
-        items_sorted = sorted(items)
-        clean = [key for stem, key in items_sorted if stem not in EXCLUDED_COVERS]
-        dishes_by_slug[base_slug] = clean if clean else [key for _, key in items_sorted]
+    for base_slug, stem_map in dish_keys_raw.items():
+        ordered_items = sorted(stem_map.items())
+        clean = [key for stem, key in ordered_items if stem not in EXCLUDED_COVERS]
+        dishes_by_slug[base_slug] = clean if clean else [key for _, key in ordered_items]
 
     return covers_by_cuisine, dishes_by_slug, all_keys
 
@@ -211,12 +399,9 @@ def seed_database(
             )
             dishes = cur.fetchall()
 
-            # Group restaurants by resolved theme (name match first, then cuisine fallback).
-            # Sort within each theme by (is_open DESC, rating DESC, id ASC) so top-rated open
-            # spots get the newest/strongest photos first.
             by_theme: dict[str, tuple[list[str], list[tuple[str, str, str, bool, float, str | None]]]] = {}
             for row in restaurants:
-                rid, rname, cuisine_name, is_open, rating, existing = row
+                rid, rname, cuisine_name, _is_open, _rating, _existing = row
                 theme_id, pool = resolve_restaurant_theme(
                     rname, cuisine_name, covers_by_cuisine, all_keys
                 )
@@ -239,7 +424,6 @@ def seed_database(
                     if theme_id not in samples:
                         samples[theme_id] = (rid, rname, key)
 
-            # Assign dishes deterministically per slug, rotating variants evenly.
             slug_counters: dict[str, int] = defaultdict(int)
             dish_updates: list[tuple[str, str]] = []
             missing_dish_slugs: set[str] = set()
@@ -263,6 +447,8 @@ def seed_database(
                 for theme_id in sorted(samples.keys()):
                     rid, rname, key = samples[theme_id]
                     print(f"  {theme_id:22s} ({len(by_theme[theme_id][1]):2d}) -> {rid} {rname} -> {key}")
+                if missing_dish_slugs:
+                    print(f"  unmatched dish slugs: {sorted(missing_dish_slugs)}")
                 conn.rollback()
                 return
 
@@ -288,37 +474,37 @@ def seed_database(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Migrate & seed image_key columns in PostgreSQL.")
-    parser.add_argument("--env-keys", nargs="+", help="Env var names to read from .env / environment.")
+    parser = argparse.ArgumentParser(
+        description="Migrate & seed image_key columns from frontend/public/images/."
+    )
+    parser.add_argument(
+        "--env-keys",
+        nargs="+",
+        help="Env var names to read from .env / environment (defaults to DATABASE_URL).",
+    )
     parser.add_argument("--database-url", help="Explicit PostgreSQL URL (optional).")
     parser.add_argument("--reseed", action="store_true", help="Overwrite existing image_key values.")
     parser.add_argument("--dry-run", action="store_true", help="Preview assignments without writing.")
     args = parser.parse_args()
 
-    covers_by_cuisine, dishes_by_slug, all_keys = scan_raw_inventory()
+    covers_by_cuisine, dishes_by_slug, all_keys = scan_public_images()
     dotenv = load_dotenv(ROOT / ".env")
 
     targets: list[tuple[str, str]] = []
     if args.database_url:
         targets.append(("database-url", args.database_url))
-    elif args.env_keys:
-        for key in args.env_keys:
-            val = dotenv.get(key)
-            if not val:
-                import os
-
-                val = os.environ.get(key)
+    else:
+        keys = args.env_keys or ["DATABASE_URL"]
+        for key in keys:
+            val = os.environ.get(key) or dotenv.get(key)
             if not val:
                 print(f"[{key}] skipped (not set)", file=sys.stderr)
                 continue
             tag = "neon" if "neon.tech" in val else ("local" if "localhost" in val or "127.0.0.1" in val else "db")
             targets.append((f"{key}:{tag}", val))
-    else:
-        print("Provide --env-keys or --database-url.", file=sys.stderr)
-        return 1
 
     if not targets:
-        print("No valid database targets found.", file=sys.stderr)
+        print("Error: set DATABASE_URL (in env or .env) or pass --database-url.", file=sys.stderr)
         return 1
 
     failed = 0
