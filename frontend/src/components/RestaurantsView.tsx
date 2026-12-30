@@ -54,6 +54,7 @@ const RESTAURANT_SORT_OPTIONS: SortDropdownOption<SortOption>[] = [
   { value: 'rating', label: 'Top rated', short: 'Top rated' },
 ];
 
+const LEAD_RESTAURANTS_COUNT = 3;
 const CARD_EXIT_MS = 200;
 const CARD_ENTER_MS = 300;
 const CARD_FLIP_MS = 320;
@@ -75,10 +76,16 @@ function AnimatedRestaurantGrid({
   restaurants,
   onSelectRestaurant,
   onResetFilters,
+  onSearchAllCities,
+  gridClassName = 'grid min-h-[190px] grid-cols-1 gap-4 sm:grid-cols-2 md:gap-5 lg:grid-cols-3',
+  showEmptyState = true,
 }: {
   restaurants: RestaurantSummary[];
   onSelectRestaurant: (restaurant: RestaurantSummary) => void;
   onResetFilters: () => void;
+  onSearchAllCities?: () => void;
+  gridClassName?: string;
+  showEmptyState?: boolean;
 }) {
   const [entries, setEntries] = useState<AnimatedCardEntry[]>(() =>
     restaurants.map((restaurant) => ({ restaurant, phase: 'steady' })),
@@ -235,6 +242,7 @@ function AnimatedRestaurantGrid({
   }, [entries]);
 
   if (entries.length === 0) {
+    if (!showEmptyState) return null;
     return (
       <div className="animate-card-enter flex flex-col items-center justify-center rounded-2xl border border-dashed border-plum/25 bg-surface px-6 py-16 text-center md:py-20">
         <UtensilsCrossed className="h-10 w-10 text-lavender" />
@@ -244,20 +252,32 @@ function AnimatedRestaurantGrid({
         <p className="mt-1 text-sm text-plum/65">
           Try clearing a filter or picking another cuisine.
         </p>
-        <button
-          type="button"
-          onClick={onResetFilters}
-          className="mt-5 inline-flex h-10 items-center gap-1.5 rounded-xl bg-royal px-5 text-sm font-semibold text-cream transition-colors hover:bg-plum"
-        >
-          <FunnelX className="h-4 w-4" />
-          Clear all filters
-        </button>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={onResetFilters}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-royal px-5 text-sm font-semibold text-cream transition-colors hover:bg-plum"
+          >
+            <FunnelX className="h-4 w-4" />
+            Clear all filters
+          </button>
+          {onSearchAllCities && (
+            <button
+              type="button"
+              onClick={onSearchAllCities}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-plum/18 bg-surface px-4 text-sm font-semibold text-plum transition-colors hover:border-royal hover:text-royal"
+            >
+              <MapPin className="h-4 w-4 text-royal" />
+              Search all cities
+            </button>
+          )}
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="grid min-h-[190px] grid-cols-1 gap-4 sm:grid-cols-2 md:gap-5 lg:grid-cols-3">
+    <div className={gridClassName}>
       {entries.map(({ restaurant, phase }) => (
         <div
           key={restaurant.id}
@@ -464,6 +484,13 @@ export function RestaurantsView({
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const cuisineRailRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [railScrollState, setRailScrollState] = useState({
+    overflows: false,
+    canLeft: false,
+    canRight: false,
+  });
+  const trimmedQuery = query.trim();
+  const isSearching = trimmedQuery.length > 0;
   const baselineKey = `${city}|${user.lat}|${user.lng}`;
 
   // Keyboard shortcut: press `/` outside form fields to jump straight to restaurant search.
@@ -664,10 +691,82 @@ export function RestaurantsView({
     return { topRated, fastest, openCount: open.length };
   }, [baseline, baselineKey, restaurants]);
 
+  const leadRestaurants = useMemo(
+    () => (isSearching ? restaurants : restaurants.slice(0, LEAD_RESTAURANTS_COUNT)),
+    [isSearching, restaurants],
+  );
+  const remainingRestaurants = useMemo(
+    () => (isSearching ? [] : restaurants.slice(LEAD_RESTAURANTS_COUNT)),
+    [isSearching, restaurants],
+  );
+  const exploreMoreRestaurants = useMemo(() => {
+    if (!cuisine && !isSearching) return [];
+    if (!baseline || baseline.key !== baselineKey) return [];
+    const excludedIds = new Set<string>([
+      ...highlights.topRated.map((r) => r.id),
+      ...restaurants.map((r) => r.id),
+    ]);
+    const selectedCuisine = cuisine.toLowerCase();
+    return baseline.items.filter(
+      (r) =>
+        !excludedIds.has(r.id) &&
+        (!selectedCuisine || r.cuisine.toLowerCase() !== selectedCuisine),
+    );
+  }, [baseline, baselineKey, cuisine, highlights.topRated, isSearching, restaurants]);
+
   const suggestedSet = useMemo(
     () => new Set(mealContext?.suggested_cuisines ?? []),
     [mealContext],
   );
+
+  // Only show cuisines that actually exist in the current city baseline (no dead zero-result tiles).
+  const availableCuisineCounts = useMemo(() => {
+    if (!baseline || baseline.key !== baselineKey) return null;
+    const counts = new Map<string, number>();
+    for (const r of baseline.items) {
+      counts.set(r.cuisine, (counts.get(r.cuisine) ?? 0) + 1);
+    }
+    return counts;
+  }, [baseline, baselineKey]);
+
+  const visibleCuisines = useMemo(() => {
+    if (!availableCuisineCounts) return CUISINES;
+    return CUISINES.filter(
+      (c) => (availableCuisineCounts.get(c) ?? 0) > 0 || cuisine === c,
+    );
+  }, [availableCuisineCounts, cuisine]);
+
+  // Show/enable cuisine rail arrows only when the rail actually overflows horizontally.
+  // Re-run when isSearching or tile count changes so observers re-attach cleanly.
+  useEffect(() => {
+    const el = cuisineRailRef.current;
+    if (!el) return;
+
+    const update = () => {
+      const overflows = el.scrollWidth > el.clientWidth + 1;
+      const canLeft = overflows && el.scrollLeft > 1;
+      const canRight = overflows && el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      setRailScrollState((prev) =>
+        prev.overflows === overflows && prev.canLeft === canLeft && prev.canRight === canRight
+          ? prev
+          : { overflows, canLeft, canRight },
+      );
+    };
+
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    observer?.observe(el);
+
+    return () => {
+      el.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      observer?.disconnect();
+    };
+  }, [isSearching, visibleCuisines.length]);
 
   const dietLabel = useMemo(
     () => DIETS.find((d) => d.value === user.diet)?.label ?? user.diet,
@@ -690,6 +789,159 @@ export function RestaurantsView({
     if (!el) return;
     el.scrollBy({ left: dir * 280, behavior: 'smooth' });
   }
+
+  function handleCuisineSelect(selected: string) {
+    if (isSearching) {
+      // Treat cuisine tiles as a separate browse flow so clicking one below search results
+      // never narrows the search box above into an empty intersection.
+      setQuery('');
+      setCuisine(selected);
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          cuisineRailRef.current?.closest('section')?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+          });
+        });
+      });
+      return;
+    }
+    setCuisine((prev) => (prev === selected ? '' : selected));
+  }
+
+  const resultsHeading = isSearching
+    ? `Results for "${trimmedQuery}"`
+    : cuisine
+      ? `${cuisine} in ${city || 'All Cities'}`
+      : `All Restaurants in ${city || 'All Cities'}`;
+
+  const cuisineRailSection = (
+    <section aria-label="Browse by cuisine" className="scroll-mt-24 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="text-[16px] font-bold tracking-tight text-plum sm:text-lg md:text-xl">
+            What&apos;s on your mind?
+          </h2>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {cuisine && (
+            <button
+              type="button"
+              onClick={() => setCuisine('')}
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-plum/15 bg-surface px-3 text-xs font-semibold text-royal transition-colors hover:border-royal hover:bg-lavender/10"
+            >
+              <X className="h-3.5 w-3.5" />
+              All cuisines
+            </button>
+          )}
+          {railScrollState.overflows && (
+            <div className="hidden items-center gap-1.5 sm:flex">
+              <button
+                type="button"
+                onClick={() => scrollCuisineRail(-1)}
+                disabled={!railScrollState.canLeft}
+                aria-label="Scroll cuisines left"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-plum/15 bg-surface text-plum shadow-[var(--shadow-card)] transition-colors hover:border-lavender hover:text-royal disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-plum/15 disabled:hover:text-plum"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollCuisineRail(1)}
+                disabled={!railScrollState.canRight}
+                aria-label="Scroll cuisines right"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-plum/15 bg-surface text-plum shadow-[var(--shadow-card)] transition-colors hover:border-lavender hover:text-royal disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-plum/15 disabled:hover:text-plum"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div
+        ref={cuisineRailRef}
+        className={`no-scrollbar flex snap-x snap-mandatory scroll-px-1 gap-3.5 overflow-x-auto px-1 pb-2 pt-1 sm:gap-6 ${
+          visibleCuisines.length >= 7 ? 'md:justify-between md:gap-5' : 'md:justify-start md:gap-9'
+        }`}
+      >
+        {visibleCuisines.map((c) => {
+          const thumb = getCuisineThumbnail(c);
+          const active = cuisine === c;
+          const suggested = suggestedSet.has(c);
+          const count = availableCuisineCounts?.get(c);
+
+          return (
+            <button
+              key={c}
+              type="button"
+              onClick={() => handleCuisineSelect(c)}
+              aria-pressed={active}
+              className="group flex shrink-0 snap-start flex-col items-center gap-2 focus-visible:outline-none"
+            >
+              <div className="relative">
+                <div
+                  className={`h-[76px] w-[76px] overflow-hidden rounded-full bg-cream-dark shadow-[var(--shadow-card)] transition-all duration-200 sm:h-[92px] sm:w-[92px] ${
+                    active
+                      ? 'ring-[3px] ring-royal ring-offset-2 ring-offset-cream'
+                      : 'ring-2 ring-surface group-hover:ring-lavender/80 group-hover:ring-offset-2 group-hover:ring-offset-cream'
+                  }`}
+                >
+                  {thumb ? (
+                    <LazyPicture
+                      basePath={thumb}
+                      alt={c}
+                      width={220}
+                      height={220}
+                      eager
+                      className="h-full w-full object-cover group-hover:scale-110"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center">
+                      <UtensilsCrossed className="h-6 w-6 text-plum/40" />
+                    </div>
+                  )}
+                </div>
+
+                {active ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-0 right-0 flex h-6 w-6 items-center justify-center rounded-full bg-gold text-plum shadow-sm ring-2 ring-cream"
+                  >
+                    <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                  </span>
+                ) : suggested ? (
+                  <span
+                    title="Great right now"
+                    aria-label="Recommended right now"
+                    className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-gold ring-2 ring-cream"
+                  />
+                ) : null}
+              </div>
+
+              <div className="flex flex-col items-center">
+                <span
+                  className={`max-w-[82px] truncate text-center text-[11px] leading-tight transition-colors sm:max-w-[96px] sm:text-[13px] ${
+                    active
+                      ? 'font-bold text-royal'
+                      : 'font-semibold text-plum/85 group-hover:text-royal'
+                  }`}
+                >
+                  {c}
+                </span>
+                {count !== undefined && (
+                  <span className="mt-0.5 text-[10px] font-medium leading-none tabular-nums text-plum/50">
+                    {count} spot{count === 1 ? '' : 's'}
+                  </span>
+                )}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
 
   return (
     <div className="flex flex-col gap-5 md:gap-8">
@@ -903,152 +1155,15 @@ export function RestaurantsView({
         </div>
       </section>
 
-      {/* "What's on your mind?" Cuisine Discovery Rail */}
-      <section aria-label="Browse by cuisine" className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-[16px] font-bold tracking-tight text-plum sm:text-lg md:text-xl">
-              What&apos;s on your mind?
-            </h2>
-          </div>
+      {/* "What's on your mind?" sits above browse results, and shifts below search results while searching */}
+      {!isSearching && cuisineRailSection}
 
-          <div className="flex items-center gap-2">
-            {cuisine && (
-              <button
-                type="button"
-                onClick={() => setCuisine('')}
-                className="inline-flex h-8 items-center gap-1 rounded-full border border-plum/15 bg-surface px-3 text-xs font-semibold text-royal transition-colors hover:border-royal hover:bg-lavender/10"
-              >
-                <X className="h-3.5 w-3.5" />
-                All cuisines
-              </button>
-            )}
-            <div className="hidden items-center gap-1.5 sm:flex">
-              <button
-                type="button"
-                onClick={() => scrollCuisineRail(-1)}
-                aria-label="Scroll cuisines left"
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-plum/15 bg-surface text-plum shadow-[var(--shadow-card)] transition-colors hover:border-lavender hover:text-royal"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollCuisineRail(1)}
-                aria-label="Scroll cuisines right"
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-plum/15 bg-surface text-plum shadow-[var(--shadow-card)] transition-colors hover:border-lavender hover:text-royal"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div
-          ref={cuisineRailRef}
-          className="no-scrollbar flex snap-x snap-mandatory scroll-px-1 gap-3.5 overflow-x-auto px-1 pb-2 pt-1 sm:gap-6 md:justify-between md:gap-5"
-        >
-          {CUISINES.map((c) => {
-            const thumb = getCuisineThumbnail(c);
-            const active = cuisine === c;
-            const suggested = suggestedSet.has(c);
-
-            return (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setCuisine((prev) => (prev === c ? '' : c))}
-                aria-pressed={active}
-                className="group flex shrink-0 snap-start flex-col items-center gap-2 focus-visible:outline-none"
-              >
-                <div className="relative">
-                  <div
-                    className={`h-[76px] w-[76px] overflow-hidden rounded-full bg-cream-dark shadow-[var(--shadow-card)] transition-all duration-200 sm:h-[92px] sm:w-[92px] ${
-                      active
-                        ? 'ring-[3px] ring-royal ring-offset-2 ring-offset-cream'
-                        : 'ring-2 ring-surface group-hover:ring-lavender/80 group-hover:ring-offset-2 group-hover:ring-offset-cream'
-                    }`}
-                  >
-                    {thumb ? (
-                      <LazyPicture
-                        basePath={thumb}
-                        alt={c}
-                        width={220}
-                        height={220}
-                        eager
-                        className="h-full w-full object-cover group-hover:scale-110"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center">
-                        <UtensilsCrossed className="h-6 w-6 text-plum/40" />
-                      </div>
-                    )}
-                  </div>
-
-                  {active ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute bottom-0 right-0 flex h-6 w-6 items-center justify-center rounded-full bg-gold text-plum shadow-sm ring-2 ring-cream"
-                    >
-                      <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                    </span>
-                  ) : suggested ? (
-                    <span
-                      title="Great right now"
-                      aria-label="Recommended right now"
-                      className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-gold ring-2 ring-cream"
-                    />
-                  ) : null}
-                </div>
-
-                <span
-                  className={`max-w-[82px] truncate text-center text-[11px] transition-colors sm:max-w-[96px] sm:text-[13px] ${
-                    active
-                      ? 'font-bold text-royal'
-                      : 'font-semibold text-plum/85 group-hover:text-royal'
-                  }`}
-                >
-                  {c}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Top Highlights Showcase Row — stays mounted so applying/clearing filters never shifts the page */}
-      {highlights.topRated.length > 0 && (
-        <section className="space-y-2.5 md:space-y-4">
-          <div className="flex items-center gap-3">
-            <h2 className="flex shrink-0 items-center gap-2 text-[16px] font-bold leading-tight tracking-tight text-plum sm:text-lg md:text-xl">
-              <Star className="h-[17px] w-[17px] fill-gold text-plum sm:h-[18px] sm:w-[18px] md:h-5 md:w-5" />
-              Top Highlights
-            </h2>
-            <span
-              aria-hidden="true"
-              className="mx-1 h-[3px] min-w-2 flex-1 rounded-full bg-plum/15 sm:mx-2 sm:min-w-4"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-5">
-            {highlights.topRated.map((r) => (
-              <LayeredRestaurantCard
-                key={`hl-${r.id}`}
-                restaurant={r}
-                featured
-                onSelect={() => onSelectRestaurant(r)}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* All Restaurants Grid */}
+      {/* Lead Restaurants / Search Results Section */}
       <section className="relative z-20 flex flex-col gap-3.5 md:gap-4">
         <div>
           <div className="flex items-center gap-2 sm:gap-3">
-            <h2 className="shrink-0 text-[16px] font-bold leading-tight tracking-tight text-plum sm:text-lg md:text-xl">
-              {`All Restaurants in ${city || 'All Cities'}`}
+            <h2 className="min-w-0 truncate text-[16px] font-bold leading-tight tracking-tight text-plum sm:shrink-0 sm:text-lg md:text-xl">
+              {resultsHeading}
             </h2>
             <span
               aria-hidden="true"
@@ -1128,12 +1243,97 @@ export function RestaurantsView({
           </div>
         ) : (
           <AnimatedRestaurantGrid
-            restaurants={restaurants}
+            restaurants={leadRestaurants}
             onSelectRestaurant={onSelectRestaurant}
             onResetFilters={resetAllFilters}
+            onSearchAllCities={city ? () => setCity('') : undefined}
+            gridClassName={
+              isSearching
+                ? 'grid min-h-[190px] grid-cols-1 gap-4 sm:grid-cols-2 md:gap-5 lg:grid-cols-3'
+                : 'grid min-h-[190px] grid-cols-1 gap-4 md:grid-cols-3 md:gap-5'
+            }
           />
         )}
       </section>
+
+      {isSearching && cuisineRailSection}
+
+      {/* Top Highlights Showcase Row — stays mounted so applying/clearing filters never shifts the page */}
+      {highlights.topRated.length > 0 && (
+        <section className="space-y-2.5 md:space-y-4">
+          <div className="flex items-center gap-3">
+            <h2 className="flex shrink-0 items-center gap-2 text-[16px] font-bold leading-tight tracking-tight text-plum sm:text-lg md:text-xl">
+              <Star className="h-[17px] w-[17px] fill-gold text-plum sm:h-[18px] sm:w-[18px] md:h-5 md:w-5" />
+              Top Highlights
+            </h2>
+            <span
+              aria-hidden="true"
+              className="mx-1 h-[3px] min-w-2 flex-1 rounded-full bg-plum/15 sm:mx-2 sm:min-w-4"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-5">
+            {highlights.topRated.map((r) => (
+              <LayeredRestaurantCard
+                key={`hl-${r.id}`}
+                restaurant={r}
+                featured
+                onSelect={() => onSelectRestaurant(r)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Remaining Restaurants Grid (browse / cuisine modes) */}
+      {hasLoadedOnce && remainingRestaurants.length > 0 && (
+        <section className="flex flex-col gap-3.5 md:gap-4">
+          <div className="flex items-center gap-3">
+            <h2 className="shrink-0 text-[16px] font-bold leading-tight tracking-tight text-plum sm:text-lg md:text-xl">
+              {cuisine ? `More ${cuisine}` : 'More Restaurants'}
+            </h2>
+            <span
+              aria-hidden="true"
+              className="relative mx-1 h-[3px] min-w-2 flex-1 overflow-hidden rounded-full bg-plum/15 sm:mx-2 sm:min-w-4"
+            >
+              {loading && (
+                <span className="animate-timeline-shimmer absolute inset-y-0 left-0 w-1/2 rounded-full opacity-80" />
+              )}
+            </span>
+          </div>
+
+          <AnimatedRestaurantGrid
+            restaurants={remainingRestaurants}
+            onSelectRestaurant={onSelectRestaurant}
+            onResetFilters={resetAllFilters}
+            gridClassName="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-5 lg:grid-cols-3"
+            showEmptyState={false}
+          />
+        </section>
+      )}
+
+      {/* Explore More — other city restaurants not in Top Highlights, selected cuisine, or active results */}
+      {hasLoadedOnce && exploreMoreRestaurants.length > 0 && (
+        <section className="flex flex-col gap-3.5 md:gap-4">
+          <div className="flex items-center gap-3">
+            <h2 className="shrink-0 text-[16px] font-bold leading-tight tracking-tight text-plum sm:text-lg md:text-xl">
+              Explore More
+            </h2>
+            <span
+              aria-hidden="true"
+              className="mx-1 h-[3px] min-w-2 flex-1 rounded-full bg-plum/15 sm:mx-2 sm:min-w-4"
+            />
+          </div>
+
+          <AnimatedRestaurantGrid
+            restaurants={exploreMoreRestaurants}
+            onSelectRestaurant={onSelectRestaurant}
+            onResetFilters={resetAllFilters}
+            gridClassName="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-5 lg:grid-cols-3"
+            showEmptyState={false}
+          />
+        </section>
+      )}
     </div>
   );
 }

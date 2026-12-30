@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, MapPin } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronDown, MapPin, X } from 'lucide-react';
 import { api } from '../api';
 import { formatErrorMessage } from '../errors';
 import { activePresetForUser, presetsForCity, type PresetLocation } from '../locations';
@@ -15,6 +16,92 @@ interface LocationPopoverProps {
 
 const EXIT_MS = 140;
 
+function LocationBody({
+  selectedCity,
+  onSelectCity,
+  cityPresets,
+  activePresetId,
+  savingId,
+  onSelectPreset,
+}: {
+  selectedCity: string;
+  onSelectCity: (city: string) => void;
+  cityPresets: PresetLocation[];
+  activePresetId: string | undefined;
+  savingId: string | null;
+  onSelectPreset: (preset: PresetLocation) => void;
+}) {
+  return (
+    <div className="space-y-3">
+      {/* City chips */}
+      <div className="space-y-1.5">
+        <span className="block text-[10px] font-bold uppercase tracking-wide text-plum/55">
+          City
+        </span>
+        <div className="grid grid-cols-3 gap-1.5">
+          {CITIES.map((city) => {
+            const active = selectedCity === city;
+            return (
+              <button
+                key={city}
+                type="button"
+                onClick={() => onSelectCity(city)}
+                aria-pressed={active}
+                className={`inline-flex min-h-[34px] items-center justify-center rounded-xl border px-2 py-1 text-xs font-semibold leading-none transition-colors duration-150 md:min-h-[28px] md:text-[11px] ${
+                  active
+                    ? 'border-royal bg-royal text-cream shadow-xs'
+                    : 'border-plum/15 bg-cream/45 text-plum/85 hover:border-lavender hover:bg-lavender/10 hover:text-royal'
+                }`}
+              >
+                {city}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Neighborhood presets */}
+      <div className="space-y-1.5">
+        <span className="block text-[10px] font-bold uppercase tracking-wide text-plum/55">
+          Neighborhoods in {selectedCity}
+        </span>
+        <ul className="space-y-1.5">
+          {cityPresets.map((preset) => {
+            const isCurrent = activePresetId === preset.id;
+            const isSaving = savingId === preset.id;
+            return (
+              <li key={preset.id}>
+                <button
+                  type="button"
+                  disabled={savingId !== null}
+                  onClick={() => onSelectPreset(preset)}
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors duration-150 disabled:opacity-60 ${
+                    isCurrent
+                      ? 'border-royal bg-lavender/15 text-plum shadow-xs'
+                      : 'border-plum/15 bg-cream/45 text-plum hover:border-lavender hover:bg-lavender/10'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold md:text-[12px]">
+                      {preset.label}
+                    </div>
+                    <div className="truncate text-[11px] text-plum/65">{preset.address}</div>
+                  </div>
+                  {isSaving ? (
+                    <span className="shrink-0 text-[11px] font-semibold text-royal">Saving…</span>
+                  ) : isCurrent ? (
+                    <Check className="h-4 w-4 shrink-0 text-royal" />
+                  ) : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 export function LocationPopover({
   user,
   align = 'right',
@@ -28,6 +115,7 @@ export function LocationPopover({
   const [savingId, setSavingId] = useState<string | null>(null);
   const [compactPos, setCompactPos] = useState<{ top: number; left: number; caretLeft: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const closeTimerRef = useRef<number | null>(null);
 
@@ -88,9 +176,10 @@ export function LocationPopover({
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        requestClose();
-      }
+      const target = e.target as Node;
+      if (ref.current?.contains(target)) return;
+      if (sheetRef.current?.contains(target)) return;
+      requestClose();
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') requestClose();
@@ -164,6 +253,7 @@ export function LocationPopover({
         />
       </button>
 
+      {/* Desktop popover — styled identically to FilterPopover */}
       {visible && (
         <div
           role="dialog"
@@ -173,13 +263,13 @@ export function LocationPopover({
               ? { top: `${compactPos.top}px`, left: `${compactPos.left}px` }
               : undefined
           }
-          className={`${compact ? 'fixed w-[min(360px,calc(100vw-24px))]' : 'absolute top-12 w-[min(320px,calc(100vw-24px))] sm:w-[360px]'} z-50 ${
+          className={`${compact ? 'fixed w-[336px]' : 'absolute top-[50px] w-[336px]'} z-50 hidden md:block ${
             align === 'left'
               ? `${compact ? '' : 'left-0 '} ${closing ? 'animate-popover-exit-left' : 'animate-popover-spring-left'}`
               : `${compact ? '' : 'right-0 '} ${closing ? 'animate-popover-exit' : 'animate-popover-spring'}`
           }`}
         >
-          {/* Smooth anti-aliased SVG caret matching LogoutPopover & ChatHistoryPopover */}
+          {/* Seamless anti-aliased SVG caret matching FilterPopover */}
           <svg
             aria-hidden="true"
             viewBox="0 0 24 12"
@@ -189,7 +279,7 @@ export function LocationPopover({
                 : undefined
             }
             className={`pointer-events-none absolute -top-[10px] z-10 h-[12px] w-6 overflow-visible ${
-              compact && compactPos ? '' : align === 'left' ? 'left-6' : 'right-6'
+              compact && compactPos ? '' : align === 'left' ? 'left-8' : 'right-8'
             }`}
           >
             <path
@@ -207,79 +297,83 @@ export function LocationPopover({
           </svg>
 
           <div className="tg-popover-panel relative overflow-hidden rounded-2xl bg-surface text-plum">
-            <div className="border-b border-gold/30 bg-plum px-4 py-3 text-cream">
-              <div
-                className="animate-popover-item flex items-center gap-2 text-sm font-bold"
-                style={{ animationDelay: '35ms' }}
-              >
-                <MapPin className="h-4 w-4 text-gold" />
-                Sample Delivery Area
+            <div className="flex h-10 items-center justify-between gap-2 border-b border-gold/30 bg-plum px-3.5 text-cream">
+              <div className="flex items-center gap-2">
+                <MapPin className="h-3.5 w-3.5 text-gold" />
+                <span className="text-sm font-bold leading-none">Delivery location</span>
               </div>
-              <p
-                className="animate-popover-item mt-0.5 text-xs text-cream/75"
-                style={{ animationDelay: '65ms' }}
-              >
-                Pick a preset neighborhood to recalculate closest spots &amp; ETAs.
-              </p>
+              <span className="truncate text-[10px] font-medium text-cream/65">
+                Updates ETAs
+              </span>
             </div>
 
-            <div className="space-y-3 p-3.5">
-            <div className="flex flex-wrap gap-1.5">
-              {CITIES.map((city) => {
-                const active = selectedCity === city;
-                return (
-                  <button
-                    key={city}
-                    type="button"
-                    onClick={() => setSelectedCity(city)}
-                    className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
-                      compact ? 'min-h-[36px] px-3' : ''
-                    } ${
-                      active
-                        ? 'border-royal bg-royal text-cream'
-                        : 'border-plum/15 bg-cream/60 text-plum/80 hover:border-lavender'
-                    }`}
-                  >
-                    {city}
-                  </button>
-                );
-              })}
-            </div>
-
-            <ul className="space-y-1.5">
-              {cityPresets.map((preset) => {
-                const isCurrent = activePreset?.id === preset.id;
-                const isSaving = savingId === preset.id;
-                return (
-                  <li key={preset.id}>
-                    <button
-                      type="button"
-                      disabled={savingId !== null}
-                      onClick={() => void selectPreset(preset)}
-                      className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition disabled:opacity-60 ${
-                        isCurrent
-                          ? 'border-royal bg-lavender/15 text-plum'
-                          : 'border-plum/10 bg-cream/40 text-plum hover:border-lavender hover:bg-cream'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold">{preset.label}</div>
-                        <div className="truncate text-xs text-plum/65">{preset.address}</div>
-                      </div>
-                      {isSaving ? (
-                        <span className="text-xs font-semibold text-royal">Saving…</span>
-                      ) : isCurrent ? (
-                        <Check className="h-4 w-4 shrink-0 text-royal" />
-                      ) : null}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="max-h-[62vh] overflow-y-auto p-3">
+              <LocationBody
+                selectedCity={selectedCity}
+                onSelectCity={setSelectedCity}
+                cityPresets={cityPresets}
+                activePresetId={activePreset?.id}
+                savingId={savingId}
+                onSelectPreset={(preset) => void selectPreset(preset)}
+              />
             </div>
           </div>
         </div>
       )}
+
+      {/* Mobile bottom sheet (portaled to body, matching FilterPopover) */}
+      {open &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-end justify-center md:hidden">
+            <div
+              className="animate-backdrop-in absolute inset-0 bg-plum/55 backdrop-blur-[1px]"
+              onClick={requestClose}
+              aria-hidden="true"
+            />
+            <div
+              ref={sheetRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Choose sample delivery location"
+              className="animate-sheet-up relative z-10 flex max-h-[86dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-surface text-plum shadow-2xl"
+            >
+              <div aria-hidden="true" className="flex justify-center bg-plum pt-2.5">
+                <span className="h-1 w-10 rounded-full bg-white/30" />
+              </div>
+              <div className="flex items-center justify-between border-b border-gold/30 bg-plum px-5 py-3.5 text-cream">
+                <div className="flex items-center gap-2.5">
+                  <MapPin className="h-4 w-4 text-gold" />
+                  <div>
+                    <h2 className="text-base font-bold leading-snug">Delivery location</h2>
+                    <p className="text-xs text-cream/75">
+                      Pick a preset area to recalculate spots &amp; ETAs
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={requestClose}
+                  aria-label="Close delivery location picker"
+                  className="flex h-10 w-10 items-center justify-center rounded-xl text-cream/80 transition-colors hover:bg-white/10 hover:text-cream"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="overflow-y-auto px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3">
+                <LocationBody
+                  selectedCity={selectedCity}
+                  onSelectCity={setSelectedCity}
+                  cityPresets={cityPresets}
+                  activePresetId={activePreset?.id}
+                  savingId={savingId}
+                  onSelectPreset={(preset) => void selectPreset(preset)}
+                />
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
