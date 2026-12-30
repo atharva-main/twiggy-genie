@@ -313,20 +313,21 @@ export function FilterPopover({
           {/* Seamless anti-aliased SVG caret centered over the Filter button */}
           <svg
             aria-hidden="true"
-            viewBox="0 0 24 12"
-            className="pointer-events-none absolute -top-[10px] right-8 z-10 h-[12px] w-6 overflow-visible"
+            viewBox="0 0 24 10"
+            className="pointer-events-none absolute -top-[8px] right-8 z-10 h-[10px] w-6"
           >
+            <rect x="0" y="7" width="24" height="1" fill="var(--color-cream)" />
             <path
-              d="M0 10C4.5 10 7 6.5 9.8 2.6Q12 -0.2 14.2 2.6C17 6.5 19.5 10 24 10"
-              fill="none"
-              stroke="rgba(210, 180, 91, 0.36)"
-              strokeWidth="2"
-              strokeLinecap="butt"
-              strokeLinejoin="round"
+              d="M0 8C4.5 8 7.2 5.2 9.8 2.6Q12 0.4 14.2 2.6C16.8 5.2 19.5 8 24 8L24 10L0 10Z"
+              fill="var(--color-plum)"
             />
             <path
-              d="M0 10C4.5 10 7 6.5 9.8 2.6Q12 -0.2 14.2 2.6C17 6.5 19.5 10 24 10L24 12L0 12Z"
-              fill="var(--color-plum)"
+              d="M0 7.5C4.5 7.5 7.2 5.2 9.8 2.6Q12 0.4 14.2 2.6C16.8 5.2 19.5 7.5 24 7.5"
+              fill="none"
+              stroke="rgba(210, 180, 91, 0.36)"
+              strokeWidth="1"
+              strokeLinecap="butt"
+              strokeLinejoin="round"
             />
           </svg>
 

@@ -19,6 +19,8 @@ interface SortDropdownProps<T extends string> {
   fullWidthMobile?: boolean;
   /** Horizontal alignment of the dropdown panel. */
   align?: 'left-mobile' | 'right';
+  /** Background color behind the top caret so its mask matches the surrounding surface. */
+  caretBg?: 'cream' | 'surface';
 }
 
 const EXIT_MS = 140;
@@ -32,6 +34,7 @@ export function SortDropdown<T extends string>({
   compactMobile = false,
   fullWidthMobile = false,
   align = 'right',
+  caretBg = 'cream',
 }: SortDropdownProps<T>) {
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -123,35 +126,68 @@ export function SortDropdown<T extends string>({
 
       {visible && (
         <div
-          role="listbox"
-          aria-label={ariaLabel}
-          className={`tg-popover-panel absolute top-[46px] z-40 w-[200px] overflow-hidden rounded-2xl bg-surface p-1.5 text-plum md:top-[50px] ${
+          className={`absolute top-[46px] z-40 w-[200px] md:top-[50px] ${
             align === 'left-mobile' ? 'left-0 sm:left-auto sm:right-0' : 'right-0'
           } ${closing ? 'animate-popover-exit' : 'animate-popover-spring'}`}
         >
-          {options.map((opt) => {
-            const active = opt.value === value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                role="option"
-                aria-selected={active}
-                onClick={() => {
-                  onChange(opt.value);
-                  requestClose();
-                }}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold transition-colors ${
-                  active
-                    ? 'bg-plum text-gold'
-                    : 'text-plum/85 hover:bg-lavender/12 hover:text-royal'
-                }`}
-              >
-                <span>{opt.label}</span>
-                {active && <Check className="h-3.5 w-3.5 shrink-0 text-gold" />}
-              </button>
-            );
-          })}
+          {/* Seamless anti-aliased SVG caret matching the other popovers */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 10"
+            className={`pointer-events-none absolute -top-[8px] z-10 h-[10px] w-6 ${
+              align === 'left-mobile' ? 'left-8 sm:left-auto sm:right-8' : 'right-4 sm:right-8'
+            }`}
+          >
+            <rect
+              x="0"
+              y="7"
+              width="24"
+              height="1"
+              fill={caretBg === 'surface' ? 'var(--color-surface)' : 'var(--color-cream)'}
+            />
+            <path
+              d="M0 8C4.5 8 7.2 5.2 9.8 2.6Q12 0.4 14.2 2.6C16.8 5.2 19.5 8 24 8L24 10L0 10Z"
+              fill="var(--color-surface)"
+            />
+            <path
+              d="M0 7.5C4.5 7.5 7.2 5.2 9.8 2.6Q12 0.4 14.2 2.6C16.8 5.2 19.5 7.5 24 7.5"
+              fill="none"
+              stroke="rgba(210, 180, 91, 0.36)"
+              strokeWidth="1"
+              strokeLinecap="butt"
+              strokeLinejoin="round"
+            />
+          </svg>
+
+          <div
+            role="listbox"
+            aria-label={ariaLabel}
+            className="tg-popover-panel relative overflow-hidden rounded-2xl bg-surface p-1.5 text-plum"
+          >
+            {options.map((opt) => {
+              const active = opt.value === value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onClick={() => {
+                    onChange(opt.value);
+                    requestClose();
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-plum text-gold'
+                      : 'text-plum/85 hover:bg-lavender/12 hover:text-royal'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  {active && <Check className="h-3.5 w-3.5 shrink-0 text-gold" />}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

@@ -263,36 +263,37 @@ export function LocationPopover({
               ? { top: `${compactPos.top}px`, left: `${compactPos.left}px` }
               : undefined
           }
-          className={`${compact ? 'fixed w-[336px]' : 'absolute top-[50px] w-[336px]'} z-50 hidden md:block ${
+          className={`${compact ? 'fixed w-[336px]' : 'absolute top-12 w-[336px]'} z-50 hidden md:block ${
             align === 'left'
               ? `${compact ? '' : 'left-0 '} ${closing ? 'animate-popover-exit-left' : 'animate-popover-spring-left'}`
               : `${compact ? '' : 'right-0 '} ${closing ? 'animate-popover-exit' : 'animate-popover-spring'}`
           }`}
         >
-          {/* Seamless anti-aliased SVG caret matching FilterPopover */}
+          {/* Seamless anti-aliased SVG caret: plum mask replaces the 1px box-shadow ring under the caret (zero double-alpha/ticks) and clears the open button's gold border */}
           <svg
             aria-hidden="true"
-            viewBox="0 0 24 12"
+            viewBox="0 0 24 10"
             style={
               compact && compactPos
                 ? { left: `${compactPos.caretLeft - 12}px` }
                 : undefined
             }
-            className={`pointer-events-none absolute -top-[10px] z-10 h-[12px] w-6 overflow-visible ${
+            className={`pointer-events-none absolute -top-[8px] z-10 h-[10px] w-6 ${
               compact && compactPos ? '' : align === 'left' ? 'left-8' : 'right-8'
             }`}
           >
+            <rect x="0" y="7" width="24" height="3" fill="var(--color-plum)" />
             <path
-              d="M0 10C4.5 10 7 6.5 9.8 2.6Q12 -0.2 14.2 2.6C17 6.5 19.5 10 24 10"
-              fill="none"
-              stroke="rgba(210, 180, 91, 0.36)"
-              strokeWidth="2"
-              strokeLinecap="butt"
-              strokeLinejoin="round"
+              d="M0 7.5C4.5 7.5 7.2 5.2 9.8 2.6Q12 0.4 14.2 2.6C16.8 5.2 19.5 7.5 24 7.5L24 10L0 10Z"
+              fill="var(--color-plum)"
             />
             <path
-              d="M0 10C4.5 10 7 6.5 9.8 2.6Q12 -0.2 14.2 2.6C17 6.5 19.5 10 24 10L24 12L0 12Z"
-              fill="var(--color-plum)"
+              d="M0 7.5C4.5 7.5 7.2 5.2 9.8 2.6Q12 0.4 14.2 2.6C16.8 5.2 19.5 7.5 24 7.5"
+              fill="none"
+              stroke="rgba(210, 180, 91, 0.36)"
+              strokeWidth="1"
+              strokeLinecap="butt"
+              strokeLinejoin="round"
             />
           </svg>
 
@@ -302,9 +303,6 @@ export function LocationPopover({
                 <MapPin className="h-3.5 w-3.5 text-gold" />
                 <span className="text-sm font-bold leading-none">Delivery location</span>
               </div>
-              <span className="truncate text-[10px] font-medium text-cream/65">
-                Updates ETAs
-              </span>
             </div>
 
             <div className="max-h-[62vh] overflow-y-auto p-3">

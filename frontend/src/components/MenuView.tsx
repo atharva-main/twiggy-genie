@@ -883,6 +883,7 @@ export function MenuView({
               onChange={setSortBy}
               fullWidthMobile
               align="left-mobile"
+              caretBg="surface"
             />
             <MenuFilterPopover
               values={filterValues}
