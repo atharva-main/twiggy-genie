@@ -38,6 +38,7 @@ import type {
 } from './types';
 import { AuthView } from './components/AuthView';
 import { DietBadge, formatAllergen, formatINR } from './components/Badges';
+import { BootSplash } from './components/BootSplash';
 import { FloatingScrollbar } from './components/FloatingScrollbar';
 import { HeaderNav } from './components/HeaderNav';
 import { LocationPopover } from './components/LocationPopover';
@@ -1018,20 +1019,7 @@ export default function App() {
   }
 
   if (booting) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3.5 bg-food-watermark text-plum">
-        <img
-          src="/brand/svg/mark-on-light.svg"
-          alt="Twiggy Genie"
-          width={56}
-          height={56}
-          className="h-14 w-14 animate-pulse"
-        />
-        <span className="text-sm font-semibold tracking-tight text-plum/80">
-          Loading Twiggy Genie…
-        </span>
-      </div>
-    );
+    return <BootSplash />;
   }
 
   if (!token || !user) {
