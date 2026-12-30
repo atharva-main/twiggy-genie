@@ -613,6 +613,7 @@ impl OrderRepository for PgOrderRepository {
                 prep_minutes: 0,
                 rating: 0.0,
                 is_available: row.get("is_available"),
+                image_key: None,
             };
             let mut blocked_reasons = crate::domain::rules::dish_block_reasons(
                 &dish_snapshot,
@@ -685,6 +686,7 @@ fn validate_cart_for_checkout<'a>(
             prep_minutes: item.prep_minutes,
             rating: 0.0,
             is_available: item.is_available,
+            image_key: None,
         };
         validate_dish_for_user(
             &dish_snapshot,

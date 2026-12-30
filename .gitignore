@@ -50,3 +50,4 @@ docs/*
 !docs/contract.md
 !docs/routes.md
 dataset/
+/assets/dish-images/

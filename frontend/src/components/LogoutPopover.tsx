@@ -72,7 +72,7 @@ export function LogoutPopover({ onConfirmLogout }: LogoutPopoverProps) {
         aria-haspopup="dialog"
         aria-label="Log out"
         title="Log out"
-        className={`rounded-xl p-2 transition duration-150 active:scale-90 ${
+        className={`flex h-10 w-10 items-center justify-center rounded-xl transition-colors duration-150 active:scale-90 ${
           open
             ? 'bg-white/15 text-cream'
             : 'text-cream/75 hover:bg-white/10 hover:text-cream'
@@ -86,20 +86,20 @@ export function LogoutPopover({ onConfirmLogout }: LogoutPopoverProps) {
           role="alertdialog"
           aria-modal="false"
           aria-labelledby="logout-popover-title"
-          className={`absolute -right-3.5 top-12 z-40 w-64 rounded-2xl bg-surface p-4 text-plum shadow-[0_18px_45px_-12px_rgba(42,18,54,0.35),0_0_0_1px_rgba(210,180,91,0.32)] ${
+          className={`tg-popover-panel absolute -right-3.5 top-12 z-40 w-64 rounded-2xl bg-surface p-4 text-plum ${
             closing ? 'animate-popover-exit' : 'animate-popover-spring'
           }`}
         >
-          {/* Smooth anti-aliased SVG caret centered on the logout button, clear of rounded corner */}
+          {/* Smooth anti-aliased SVG caret centered on the 40px logout button (14 + 20 = 34px from right) */}
           <svg
             aria-hidden="true"
             viewBox="0 0 24 12"
-            className="pointer-events-none absolute -top-[10px] right-5 z-10 h-[12px] w-6 overflow-visible"
+            className="pointer-events-none absolute -top-[10px] right-[22px] z-10 h-[12px] w-6 overflow-visible"
           >
             <path
               d="M0 10C4.5 10 7 6.5 9.8 2.6Q12 -0.2 14.2 2.6C17 6.5 19.5 10 24 10"
               fill="none"
-              stroke="rgba(210, 180, 91, 0.32)"
+              stroke="rgba(210, 180, 91, 0.36)"
               strokeWidth="2"
               strokeLinecap="butt"
               strokeLinejoin="round"

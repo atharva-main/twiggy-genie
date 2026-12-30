@@ -160,6 +160,10 @@ impl CatalogService {
                     open_hours: r.open_hours,
                     is_open: r.is_open,
                     price_band: r.price_band,
+                    min_price_inr: r.min_price_inr,
+                    max_price_inr: r.max_price_inr,
+                    avg_price_inr: r.avg_price_inr,
+                    image_key: r.image_key,
                     distance_km,
                     eta_minutes,
                 }
@@ -248,6 +252,10 @@ impl CatalogService {
             open_hours: r.open_hours,
             is_open: r.is_open,
             price_band: r.price_band,
+            min_price_inr: r.min_price_inr,
+            max_price_inr: r.max_price_inr,
+            avg_price_inr: r.avg_price_inr,
+            image_key: r.image_key,
             distance_km,
             eta_minutes,
         })

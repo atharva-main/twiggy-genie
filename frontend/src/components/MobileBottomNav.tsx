@@ -58,7 +58,7 @@ export function MobileBottomNav({ activeTab, orderCount, onNavigate }: MobileBot
 
                 {item.id === 'genie' && (
                   <span
-                    className={`absolute -right-5 -top-1.5 rounded-full px-1 py-0.5 text-[8px] font-bold leading-none ${
+                    className={`absolute -right-[22px] -top-1 rounded-full px-1 py-0.5 text-[8px] font-bold leading-none ${
                       active ? 'bg-gold text-plum' : 'bg-gold/25 text-gold'
                     }`}
                   >
@@ -68,7 +68,7 @@ export function MobileBottomNav({ activeTab, orderCount, onNavigate }: MobileBot
 
                 {item.id === 'orders' && orderCount > 0 && (
                   <span
-                    className={`absolute -right-3.5 -top-1.5 inline-flex min-w-[16px] items-center justify-center rounded-full px-1 py-0.5 text-[10px] font-bold leading-none ${
+                    className={`absolute -right-3.5 -top-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums ${
                       active ? 'bg-gold text-plum' : 'bg-white/25 text-cream'
                     }`}
                   >

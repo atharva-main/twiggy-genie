@@ -14,7 +14,14 @@
   --color-surface: #FFFDF8;
   --color-cream-dark: #EBE2CC;
 
+  /* Typography */
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Elevation tokens */
+  --shadow-card: 0 1px 2px rgba(42, 18, 54, 0.05), 0 1px 3px rgba(42, 18, 54, 0.04);
+  --shadow-card-hover: 0 10px 24px -10px rgba(42, 18, 54, 0.14), 0 2px 6px rgba(42, 18, 54, 0.05);
+  --shadow-header: 0 6px 20px -10px rgba(42, 18, 54, 0.28);
+  --shadow-popover: 0 18px 42px -12px rgba(42, 18, 54, 0.34), 0 0 0 1px rgba(210, 180, 91, 0.36);
 }
 
 @layer base {
@@ -25,6 +32,7 @@
     font-family: var(--font-sans);
     font-size: 16px;
     line-height: 1.5;
+    text-rendering: optimizeLegibility;
   }
 
   button:not(:disabled),
@@ -102,6 +110,100 @@
 
   *::-webkit-scrollbar-corner {
     background: transparent;
+  }
+}
+
+@layer components {
+  .tg-card {
+    background-color: var(--color-surface);
+    border: 1px solid rgba(42, 18, 54, 0.12);
+    box-shadow: var(--shadow-card);
+  }
+
+  .tg-card-interactive {
+    background-color: var(--color-surface);
+    border: 1px solid rgba(42, 18, 54, 0.12);
+    box-shadow: var(--shadow-card);
+    transition:
+      border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .tg-card-interactive:hover {
+    border-color: rgba(154, 107, 211, 0.72);
+    box-shadow: var(--shadow-card-hover);
+    transform: translateY(-2px);
+  }
+
+  .tg-popover-panel {
+    box-shadow: var(--shadow-popover);
+  }
+
+  .tg-input {
+    border: 1px solid rgba(42, 18, 54, 0.18);
+    border-radius: 0.75rem;
+    background-color: rgba(246, 240, 226, 0.42);
+    color: var(--color-plum);
+    transition:
+      border-color 150ms ease,
+      background-color 150ms ease,
+      box-shadow 150ms ease;
+  }
+
+  .tg-input::placeholder {
+    color: rgba(42, 18, 54, 0.48);
+  }
+
+  .tg-input:hover:not(:focus):not(:disabled) {
+    border-color: rgba(42, 18, 54, 0.3);
+  }
+
+  .tg-input:focus {
+    outline: none;
+    border-color: var(--color-royal);
+    background-color: var(--color-surface);
+    box-shadow: 0 0 0 3px rgba(154, 107, 211, 0.18);
+  }
+
+  .tg-select {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    border: 1px solid rgba(42, 18, 54, 0.18);
+    border-radius: 0.75rem;
+    background-color: rgba(246, 240, 226, 0.42);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%232A1236' stroke-opacity='0.68' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
+    background-size: 1rem 1rem;
+    padding-right: 2.25rem;
+    color: var(--color-plum);
+    cursor: pointer;
+    transition:
+      border-color 150ms ease,
+      background-color 150ms ease,
+      box-shadow 150ms ease;
+  }
+
+  .tg-select::picker-icon {
+    display: none;
+    content: none;
+  }
+
+  .tg-select::-ms-expand {
+    display: none;
+  }
+
+  .tg-select:hover:not(:focus):not(:disabled) {
+    border-color: rgba(42, 18, 54, 0.3);
+  }
+
+  .tg-select:focus {
+    outline: none;
+    border-color: var(--color-royal);
+    background-color: var(--color-surface);
+    box-shadow: 0 0 0 3px rgba(154, 107, 211, 0.18);
   }
 }
 
@@ -393,44 +495,56 @@
 @keyframes roll-in-up {
   0% {
     opacity: 0;
-    transform: translateY(100%);
+    transform: translateY(85%) scale(0.86);
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
 @keyframes roll-out-up {
   0% {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translateY(-100%);
+    transform: translateY(-85%) scale(0.86);
   }
 }
 
 @keyframes roll-in-down {
   0% {
     opacity: 0;
-    transform: translateY(-100%);
+    transform: translateY(-85%) scale(0.86);
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
 @keyframes roll-out-down {
   0% {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translateY(100%);
+    transform: translateY(85%) scale(0.86);
+  }
+}
+
+@keyframes qty-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
   }
 }
 
@@ -474,19 +588,45 @@
 }
 
 .animate-roll-in-up {
-  animation: roll-in-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+  animation: roll-in-up 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-roll-out-up {
-  animation: roll-out-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+  animation: roll-out-up 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-roll-in-down {
-  animation: roll-in-down 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+  animation: roll-in-down 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-roll-out-down {
-  animation: roll-out-down 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+  animation: roll-out-down 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-qty-pop {
+  animation: qty-pop 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes genie-dot-wave {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0) scale(0.85);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.1);
+  }
+}
+
+.animate-genie-dot {
+  will-change: transform, opacity;
+  animation: genie-dot-wave 1.15s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 
 .animate-backdrop-in {
@@ -509,6 +649,54 @@
   height: 0;
 }
 
+@keyframes toast-in {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-toast-in {
+  animation: toast-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes card-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes card-exit {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+.animate-card-enter {
+  will-change: transform, opacity;
+  animation: card-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-card-exit {
+  will-change: transform, opacity;
+  pointer-events: none;
+  animation: card-exit 200ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-popover-spring,
   .animate-popover-exit,
@@ -528,8 +716,16 @@
   .animate-roll-out-up,
   .animate-roll-in-down,
   .animate-roll-out-down,
+  .animate-qty-pop,
+  .animate-genie-dot,
   .animate-backdrop-in,
-  .animate-backdrop-out {
+  .animate-backdrop-out,
+  .animate-toast-in,
+  .animate-card-enter,
+  .animate-card-exit {
     animation: none;
+  }
+  .tg-card-interactive:hover {
+    transform: none;
   }
 }

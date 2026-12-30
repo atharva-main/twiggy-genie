@@ -148,10 +148,10 @@ export function LocationPopover({
             ? `relative mt-0.5 inline-flex max-w-full items-center gap-1 rounded-sm bg-transparent p-0 text-xs font-medium leading-tight transition after:absolute after:-bottom-2.5 after:-left-2 after:-right-2 after:-top-0.5 after:content-[''] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gold/70 ${
                 open ? 'text-cream' : 'text-cream/80 hover:text-cream'
               }`
-            : `inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold transition ${
+            : `inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition-colors duration-150 ${
                 open
                   ? 'border-gold bg-white/15 text-cream'
-                  : 'border-white/15 bg-white/10 text-cream hover:bg-white/15'
+                  : 'border-white/15 bg-white/10 text-cream hover:border-white/25 hover:bg-white/15'
               }`
         }
       >
@@ -195,7 +195,7 @@ export function LocationPopover({
             <path
               d="M0 10C4.5 10 7 6.5 9.8 2.6Q12 -0.2 14.2 2.6C17 6.5 19.5 10 24 10"
               fill="none"
-              stroke="rgba(210, 180, 91, 0.38)"
+              stroke="rgba(210, 180, 91, 0.36)"
               strokeWidth="2"
               strokeLinecap="butt"
               strokeLinejoin="round"
@@ -206,8 +206,8 @@ export function LocationPopover({
             />
           </svg>
 
-          <div className="relative overflow-hidden rounded-2xl bg-surface text-plum shadow-[0_18px_45px_-12px_rgba(42,18,54,0.38),0_0_0_1px_rgba(210,180,91,0.38)]">
-            <div className="bg-plum px-4 py-3 text-cream">
+          <div className="tg-popover-panel relative overflow-hidden rounded-2xl bg-surface text-plum">
+            <div className="border-b border-gold/30 bg-plum px-4 py-3 text-cream">
               <div
                 className="animate-popover-item flex items-center gap-2 text-sm font-bold"
                 style={{ animationDelay: '35ms' }}

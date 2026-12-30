@@ -69,7 +69,7 @@ impl CartRepository for PgCartRepository {
 
         let dish_row = sqlx::query(
             "SELECT d.id, d.restaurant_id, d.name, d.veg_type, d.jain_friendly, d.spice_level, \
-                    d.allergens, d.price, d.prep_minutes, d.rating::float8 AS rating, d.is_available, \
+                    d.allergens, d.price, d.prep_minutes, d.rating::float8 AS rating, d.is_available, d.image_key, \
                     r.is_open AS restaurant_is_open \
              FROM dishes d \
              JOIN restaurants r ON r.id = d.restaurant_id \
@@ -187,7 +187,7 @@ impl CartRepository for PgCartRepository {
 
         let existing = sqlx::query(
             "SELECT d.id, d.restaurant_id, d.name, d.veg_type, d.jain_friendly, d.spice_level, \
-                    d.allergens, d.price, d.prep_minutes, d.rating::float8 AS rating, d.is_available, \
+                    d.allergens, d.price, d.prep_minutes, d.rating::float8 AS rating, d.is_available, d.image_key, \
                     r.is_open AS restaurant_is_open \
              FROM cart_items ci \
              JOIN dishes d ON d.id = ci.dish_id \
@@ -388,7 +388,7 @@ pub(crate) async fn load_cart_view(
 ) -> Result<CartView, DomainError> {
     let header = sqlx::query(
         "SELECT c.version, r.id AS r_id, r.name AS r_name, r.city AS r_city, \
-                r.is_open AS r_is_open, r.lat AS r_lat, r.lng AS r_lng \
+                r.is_open AS r_is_open, r.lat AS r_lat, r.lng AS r_lng, r.image_key AS r_image_key \
          FROM carts c \
          LEFT JOIN restaurants r ON r.id = c.restaurant_id \
          WHERE c.user_id = $1",
@@ -413,11 +413,12 @@ pub(crate) async fn load_cart_view(
                 is_open: header.get("r_is_open"),
                 lat: header.get("r_lat"),
                 lng: header.get("r_lng"),
+                image_key: header.get("r_image_key"),
             });
 
     let rows = sqlx::query(
         "SELECT ci.dish_id, ci.quantity, d.name, d.veg_type, d.jain_friendly, \
-                d.spice_level, d.allergens, d.price, d.prep_minutes, d.is_available \
+                d.spice_level, d.allergens, d.price, d.prep_minutes, d.is_available, d.image_key \
          FROM cart_items ci \
          JOIN dishes d ON d.id = ci.dish_id \
          WHERE ci.cart_user_id = $1 \
@@ -461,6 +462,7 @@ pub(crate) async fn load_cart_view(
             line_total_inr,
             prep_minutes,
             is_available: row.get("is_available"),
+            image_key: row.get("image_key"),
         });
     }
 

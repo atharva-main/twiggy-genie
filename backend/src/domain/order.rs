@@ -97,6 +97,7 @@ pub struct CartItemDetail {
     pub line_total_inr: i32,
     pub prep_minutes: i16,
     pub is_available: bool,
+    pub image_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -107,6 +108,7 @@ pub struct CartRestaurantInfo {
     pub is_open: bool,
     pub lat: f64,
     pub lng: f64,
+    pub image_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   CheckCircle2,
+  Loader2,
   ShoppingBag,
   UserRound,
   X,
@@ -67,8 +68,9 @@ const ProfileModal = lazy(() =>
 
 function ViewFallback() {
   return (
-    <div className="flex min-h-[220px] items-center justify-center rounded-2xl border border-plum/10 bg-surface/80 p-8 text-sm font-medium text-plum/65">
-      Loading…
+    <div className="tg-card flex min-h-[220px] items-center justify-center gap-2.5 rounded-2xl bg-surface/85 p-8 text-sm font-medium text-plum/65">
+      <Loader2 className="h-4 w-4 animate-spin text-royal" />
+      <span>Loading…</span>
     </div>
   );
 }
@@ -1017,7 +1019,7 @@ export default function App() {
 
   if (booting) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-food-watermark text-plum">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3.5 bg-food-watermark text-plum">
         <img
           src="/brand/svg/mark-on-light.svg"
           alt="Twiggy Genie"
@@ -1025,7 +1027,9 @@ export default function App() {
           height={56}
           className="h-14 w-14 animate-pulse"
         />
-        <span className="text-base font-semibold">Loading Twiggy Genie…</span>
+        <span className="text-sm font-semibold tracking-tight text-plum/80">
+          Loading Twiggy Genie…
+        </span>
       </div>
     );
   }
@@ -1055,7 +1059,7 @@ export default function App() {
       }`}
     >
       {/* Top header: compact mobile layout (< 768px) + full desktop header (>= 768px) */}
-      <header className="sticky top-0 z-30 shrink-0 border-b border-gold/30 bg-plum text-cream shadow-md shadow-plum/15">
+      <header className="sticky top-0 z-30 shrink-0 border-b border-gold/30 bg-plum text-cream shadow-[var(--shadow-header)]">
         {/* Mobile header (< 768px): logo beside stacked brand name + location, avatar on right */}
         <div className="flex items-center justify-between gap-3 px-4 py-2.5 md:hidden">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -1191,22 +1195,6 @@ export default function App() {
               />
             </div>
 
-            {/* Profile: full truncated name (>= 1220px) -> tight truncate (1140px+) -> initials (< 1140px) */}
-            <button
-              type="button"
-              onClick={() => setProfileOpen(true)}
-              title={user.name || 'Profile'}
-              aria-label={`Edit profile (${user.name || 'Profile'})`}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 py-2 text-sm font-semibold text-cream hover:bg-white/15 min-[1140px]:gap-2 min-[1140px]:px-3.5"
-            >
-              <UserRound className="h-4 w-4 shrink-0 text-gold" />
-              <span className="min-[1140px]:hidden">{getInitials(user.name, user.email)}</span>
-              <span className="hidden max-w-[72px] truncate min-[1140px]:inline min-[1220px]:max-w-[140px]">
-                {user.name || 'Profile'}
-              </span>
-              <DietBadge diet={user.diet} />
-            </button>
-
             {/* Cart: full label + inline badge (>= 1020px) -> icon-only + top-right gold corner badge (< 1020px) */}
             <button
               type="button"
@@ -1217,7 +1205,7 @@ export default function App() {
                   ? `Open cart (${cartCount} item${cartCount === 1 ? '' : 's'})`
                   : 'Open cart'
               }
-              className={`relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-royal text-sm font-semibold text-cream ring-1 ring-lavender/50 transition hover:bg-lavender hover:text-plum min-[1020px]:h-auto min-[1020px]:w-auto min-[1020px]:gap-2 min-[1020px]:px-4 min-[1020px]:py-2 ${
+              className={`relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-royal text-sm font-semibold text-cream ring-1 ring-lavender/45 transition-colors duration-150 hover:bg-lavender hover:text-plum active:scale-[0.97] min-[1020px]:w-auto min-[1020px]:gap-2 min-[1020px]:px-3.5 ${
                 isGeniePage ? 'lg:hidden' : ''
               }`}
             >
@@ -1227,15 +1215,31 @@ export default function App() {
                 <>
                   <span
                     aria-hidden="true"
-                    className="absolute -right-1.5 -top-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-gold px-1 text-[10px] font-bold leading-none text-plum ring-2 ring-plum min-[1020px]:hidden"
+                    className="absolute -right-1.5 -top-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-gold px-1 text-[10px] font-bold leading-none tabular-nums text-plum ring-2 ring-plum min-[1020px]:hidden"
                   >
                     {cartCount}
                   </span>
-                  <span className="hidden rounded-full bg-gold px-2 py-0.5 text-xs font-bold leading-none text-plum min-[1020px]:inline">
+                  <span className="hidden h-[18px] min-w-[18px] items-center justify-center rounded-full bg-gold px-1.5 text-[11px] font-bold leading-none tabular-nums text-plum min-[1020px]:inline-flex">
                     {cartCount}
                   </span>
                 </>
               )}
+            </button>
+
+            {/* Profile: full truncated name (>= 1220px) -> tight truncate (1140px+) -> initials (< 1140px) */}
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              title={user.name || 'Profile'}
+              aria-label={`Edit profile (${user.name || 'Profile'})`}
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 text-sm font-semibold text-cream transition-colors duration-150 hover:border-white/25 hover:bg-white/15 min-[1140px]:gap-2 min-[1140px]:px-3.5"
+            >
+              <UserRound className="h-4 w-4 shrink-0 text-gold" />
+              <span className="min-[1140px]:hidden">{getInitials(user.name, user.email)}</span>
+              <span className="hidden max-w-[72px] truncate min-[1140px]:inline min-[1220px]:max-w-[140px]">
+                {user.name || 'Profile'}
+              </span>
+              <DietBadge diet={user.diet} />
             </button>
 
             <LogoutPopover onConfirmLogout={() => handleLogout()} />
@@ -1245,10 +1249,10 @@ export default function App() {
         {/* Active guards: compact single-line strip on mobile, wrapped bar on desktop */}
         <div className="border-t border-white/10 bg-royal/60">
           {/* Mobile (< 768px): concise labels so guards fit on one line at 360px */}
-          <div className="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto whitespace-nowrap px-4 py-1.5 text-[11px] text-cream/90 md:hidden">
+          <div className="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto whitespace-nowrap px-4 py-1.5 text-[11px] tabular-nums text-cream/90 md:hidden">
             <span className="shrink-0 font-semibold text-gold">Guards:</span>
             <span className="shrink-0 capitalize">{user.diet}</span>
-            <span className="shrink-0">•</span>
+            <span className="shrink-0 text-cream/45">•</span>
             <span className="shrink-0">
               {user.allergens.length > 0
                 ? `No ${user.allergens.map(formatAllergen).join(', ')}`
@@ -1256,17 +1260,17 @@ export default function App() {
             </span>
             {user.default_budget !== null && (
               <>
-                <span className="shrink-0">•</span>
+                <span className="shrink-0 text-cream/45">•</span>
                 <span className="shrink-0">≤ {formatINR(user.default_budget)}</span>
               </>
             )}
           </div>
 
-          {/* Desktop (>= 768px, unchanged) */}
-          <div className="mx-auto hidden max-w-7xl flex-wrap items-center gap-2.5 px-5 py-1.5 text-xs text-cream/90 md:flex">
+          {/* Desktop (>= 768px) */}
+          <div className="mx-auto hidden max-w-7xl flex-wrap items-center gap-2 px-5 py-1.5 text-xs tabular-nums text-cream/90 md:flex">
             <span className="font-semibold text-gold">Active guards:</span>
-            <span>Diet: {user.diet}</span>
-            <span>•</span>
+            <span className="capitalize">Diet: {user.diet}</span>
+            <span className="text-cream/45">•</span>
             <span>
               Blocked allergens:{' '}
               {user.allergens.length > 0
@@ -1275,7 +1279,7 @@ export default function App() {
             </span>
             {user.default_budget !== null && (
               <>
-                <span>•</span>
+                <span className="text-cream/45">•</span>
                 <span>Budget: {formatINR(user.default_budget)}</span>
               </>
             )}
@@ -1289,7 +1293,7 @@ export default function App() {
         className={`mx-auto min-h-0 w-full max-w-7xl flex-1 overflow-x-hidden md:overflow-visible md:px-5 ${
           isGeniePage
             ? 'flex flex-col overflow-hidden p-0 md:py-5'
-            : 'overflow-y-auto px-3.5 py-4 md:py-8'
+            : 'overflow-y-auto px-3.5 py-4 sm:px-5 md:py-7'
         }`}
       >
         {tab === 'browse' ? (
@@ -1436,26 +1440,25 @@ export default function App() {
       {toast && (
         <div
           role={toast.kind === 'error' ? 'alert' : 'status'}
-          className={`fixed left-3 right-3 z-50 flex items-start gap-3 rounded-2xl border px-4 py-3.5 text-sm font-semibold shadow-xl md:bottom-6 md:left-auto md:right-6 md:max-w-md ${
+          className={`animate-toast-in fixed left-3 right-3 z-50 flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm font-semibold text-cream shadow-xl md:bottom-6 md:left-auto md:right-6 md:max-w-md ${
             showMobileCartBar ? 'bottom-[132px]' : hideMobileChrome ? 'bottom-4' : 'bottom-[72px]'
+          } ${
+            toast.kind === 'error'
+              ? 'border-rose-300/85 bg-[#4A1525]'
+              : 'border-gold/80 bg-plum'
           }`}
-          style={{
-            backgroundColor: toast.kind === 'error' ? '#4A1525' : '#2A1236',
-            borderColor: toast.kind === 'error' ? '#FDA4AF' : '#D2B45B',
-            color: '#F6F0E2',
-          }}
         >
           {toast.kind === 'error' ? (
             <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-300" />
           ) : (
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-gold" />
           )}
-          <span className="flex-1 leading-relaxed">{toast.text}</span>
+          <span className="flex-1 leading-snug">{toast.text}</span>
           <button
             type="button"
             onClick={() => setToast(null)}
             aria-label="Dismiss notification"
-            className="text-cream/70 hover:text-cream"
+            className="rounded-lg p-1 text-cream/70 transition-colors hover:bg-white/10 hover:text-cream"
           >
             <X className="h-4 w-4" />
           </button>

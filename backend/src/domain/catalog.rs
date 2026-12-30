@@ -57,6 +57,10 @@ pub struct Restaurant {
     pub is_open: bool,
     pub price_band: i16,
     pub avg_prep_minutes: i32,
+    pub min_price_inr: Option<i32>,
+    pub max_price_inr: Option<i32>,
+    pub avg_price_inr: Option<i32>,
+    pub image_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -73,6 +77,10 @@ pub struct RestaurantSummary {
     pub open_hours: String,
     pub is_open: bool,
     pub price_band: i16,
+    pub min_price_inr: Option<i32>,
+    pub max_price_inr: Option<i32>,
+    pub avg_price_inr: Option<i32>,
+    pub image_key: Option<String>,
     pub distance_km: Option<f64>,
     pub eta_minutes: Option<i32>,
 }
@@ -90,6 +98,7 @@ pub struct Dish {
     pub prep_minutes: i16,
     pub rating: f64,
     pub is_available: bool,
+    pub image_key: Option<String>,
 }
 
 /// Restaurant search filters validated by the application layer.

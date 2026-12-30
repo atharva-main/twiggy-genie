@@ -375,7 +375,7 @@ export function ToolCallTrace({ tools }: { tools: ToolTraceEntry[] }) {
                             {group.name}
                           </span>
                           {group.calls.length > 1 && (
-                            <span className="inline-flex shrink-0 items-center rounded-full bg-plum/8 px-1.5 py-0.5 text-[10px] font-bold leading-none text-plum/70">
+                            <span className="inline-flex shrink-0 items-center rounded-full bg-plum/8 px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums text-plum/70">
                               ×{group.calls.length}
                             </span>
                           )}
@@ -450,7 +450,7 @@ export function ToolCallTrace({ tools }: { tools: ToolTraceEntry[] }) {
                 <path
                   d="M0 10C4.5 10 7 6.5 9.8 2.6Q12 -0.2 14.2 2.6C17 6.5 19.5 10 24 10"
                   fill="none"
-                  stroke="rgba(210, 180, 91, 0.38)"
+                  stroke="rgba(210, 180, 91, 0.36)"
                   strokeWidth="2"
                   strokeLinecap="butt"
                   strokeLinejoin="round"
@@ -461,8 +461,8 @@ export function ToolCallTrace({ tools }: { tools: ToolTraceEntry[] }) {
                 />
               </svg>
 
-              <div className="relative overflow-hidden rounded-2xl bg-surface text-plum shadow-[0_14px_34px_-10px_rgba(42,18,54,0.32),0_0_0_1px_rgba(210,180,91,0.38)]">
-                <div className="flex items-center justify-between gap-2 border-b border-gold/35 bg-plum px-3 py-2 text-cream">
+              <div className="tg-popover-panel relative overflow-hidden rounded-2xl bg-surface text-plum">
+                <div className="flex items-center justify-between gap-2 border-b border-gold/30 bg-plum px-3 py-2 text-cream">
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="truncate font-mono text-xs font-bold text-cream">
                       {activeGroup.name}
@@ -504,7 +504,7 @@ export function ToolCallTrace({ tools }: { tools: ToolTraceEntry[] }) {
                             aria-hidden="true"
                             className={`h-1.5 w-1.5 rounded-full ${statusDotClass(call.status)}`}
                           />
-                          <span>#{idx + 1}</span>
+                          <span className="tabular-nums">#{idx + 1}</span>
                         </button>
                       );
                     })}

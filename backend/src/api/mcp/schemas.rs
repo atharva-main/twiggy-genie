@@ -45,6 +45,10 @@ fn restaurant_summary_schema() -> Value {
             "open_hours": { "type": "string" },
             "is_open": { "type": "boolean" },
             "price_band": { "type": "integer", "minimum": 1, "maximum": 4 },
+            "min_price_inr": { "anyOf": [{ "type": "integer" }, { "type": "null" }], "description": "Cheapest available dish price in INR." },
+            "max_price_inr": { "anyOf": [{ "type": "integer" }, { "type": "null" }], "description": "Priciest available dish price in INR." },
+            "avg_price_inr": { "anyOf": [{ "type": "integer" }, { "type": "null" }], "description": "Average available dish price in INR." },
+            "image_key": { "anyOf": [{ "type": "string" }, { "type": "null" }], "description": "Relative logical image key." },
             "distance_km": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
             "eta_minutes": { "anyOf": [{ "type": "integer" }, { "type": "null" }] }
         },
@@ -67,6 +71,7 @@ fn dish_view_schema() -> Value {
             "prep_minutes": { "type": "integer" },
             "rating": { "type": "number" },
             "is_available": { "type": "boolean" },
+            "image_key": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
             "compatible_with_profile": { "type": "boolean" },
             "blocked_reasons": { "type": "array", "items": { "type": "string" } }
         },
@@ -521,6 +526,10 @@ fn get_restaurant_tool() -> Value {
                 "open_hours": { "type": "string" },
                 "is_open": { "type": "boolean" },
                 "price_band": { "type": "integer", "minimum": 1, "maximum": 4 },
+                "min_price_inr": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+                "max_price_inr": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+                "avg_price_inr": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+                "image_key": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
                 "distance_km": { "anyOf": [{ "type": "number" }, { "type": "null" }] },
                 "eta_minutes": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
                 "data_warning": { "type": "string" }

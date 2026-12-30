@@ -15,6 +15,24 @@ export function priceBandLabel(band: number): string {
   return '₹'.repeat(Math.max(1, Math.min(4, band)));
 }
 
+export function formatPriceRange(restaurant: {
+  price_band: number;
+  min_price_inr?: number | null;
+  max_price_inr?: number | null;
+  avg_price_inr?: number | null;
+}): string {
+  const { min_price_inr: min, max_price_inr: max, avg_price_inr: avg } = restaurant;
+  if (min != null && max != null) {
+    return min === max
+      ? formatINR(min)
+      : `${formatINR(min)}–${max.toLocaleString('en-IN')}`;
+  }
+  if (avg != null) {
+    return `~${formatINR(avg)}`;
+  }
+  return priceBandLabel(restaurant.price_band);
+}
+
 export function formatAllergen(code: string): string {
   return code.replace(/_/g, ' ');
 }
@@ -44,6 +62,36 @@ export function formatBlockReason(reason: string, vegType?: VegType): string {
   return reason;
 }
 
+export function CornerBracket({
+  tone = 'default',
+}: {
+  tone?: 'default' | 'featured' | 'blocked';
+}) {
+  const color =
+    tone === 'featured'
+      ? 'text-gold group-hover:text-gold'
+      : tone === 'blocked'
+        ? 'text-rose-400/75 group-hover:text-rose-400'
+        : 'text-gold/85 group-hover:text-gold';
+
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 28 28"
+      fill="none"
+      className={`pointer-events-none absolute -top-[5px] left-[1px] z-0 h-7 w-7 transition-[transform,color] duration-300 ease-out group-hover:-translate-x-[1.5px] group-hover:-translate-y-[1.5px] motion-reduce:transition-none ${color}`}
+    >
+      <path
+        d="M 2 26 L 2 21 A 19 19 0 0 1 21 2 L 26 2"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function VegIndicator({ type }: { type: VegType }) {
   const styles =
     type === 'veg'
@@ -56,17 +104,23 @@ export function VegIndicator({ type }: { type: VegType }) {
     <span
       title={styles.label}
       aria-label={styles.label}
-      className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] border-[1.5px] ${styles.border} bg-surface`}
+      className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border-[1.5px] ${styles.border} bg-surface`}
     >
-      <span className={`h-2.5 w-2.5 rounded-full ${styles.dot}`} />
+      <span className={`h-2 w-2 rounded-full ${styles.dot}`} />
     </span>
   );
 }
 
-export function SpiceMeter({ level }: { level: number }) {
+export function SpiceMeter({ level, onDark = false }: { level: number; onDark?: boolean }) {
   if (level <= 0) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-cream-dark/70 px-2.5 py-0.5 text-xs font-medium text-plum/75">
+      <span
+        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ${
+          onDark
+            ? 'border border-white/15 bg-white/12 text-cream/90'
+            : 'bg-cream-dark/70 text-plum/75'
+        }`}
+      >
         No spice (0/5)
       </span>
     );
@@ -74,14 +128,22 @@ export function SpiceMeter({ level }: { level: number }) {
   const clamped = Math.min(5, Math.max(0, level));
   return (
     <span
-      className="inline-flex items-center gap-0.5 text-xs font-medium text-plum/80"
+      className={`inline-flex items-center gap-0.5 whitespace-nowrap text-xs font-medium tabular-nums ${
+        onDark ? 'text-cream/90' : 'text-plum/80'
+      }`}
       title={`Spice level ${clamped} out of 5`}
     >
       {Array.from({ length: 5 }, (_, i) => (
         <Flame
           key={i}
-          className={`h-3.5 w-3.5 ${
-            i < clamped ? 'fill-amber-600 text-amber-700' : 'text-plum/20'
+          className={`h-3 w-3 ${
+            i < clamped
+              ? onDark
+                ? 'fill-gold text-gold'
+                : 'fill-amber-600 text-amber-700'
+              : onDark
+                ? 'text-cream/28'
+                : 'text-plum/20'
           }`}
         />
       ))}
@@ -90,9 +152,22 @@ export function SpiceMeter({ level }: { level: number }) {
   );
 }
 
-export function StatusPill({ status }: { status: OrderStatus }) {
-  const color =
-    status === 'DELIVERED'
+export function StatusPill({
+  status,
+  onDark = false,
+}: {
+  status: OrderStatus;
+  onDark?: boolean;
+}) {
+  const color = onDark
+    ? status === 'DELIVERED'
+      ? 'bg-emerald-400/20 text-emerald-100 border-emerald-300/40'
+      : status === 'CANCELLED'
+        ? 'bg-rose-400/20 text-rose-100 border-rose-300/40'
+        : status === 'OUT_FOR_DELIVERY'
+          ? 'bg-gold/25 text-gold border-gold/50'
+          : 'bg-white/15 text-cream border-white/25'
+    : status === 'DELIVERED'
       ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
       : status === 'CANCELLED'
         ? 'bg-rose-100 text-rose-900 border-rose-300'
@@ -102,7 +177,7 @@ export function StatusPill({ status }: { status: OrderStatus }) {
 
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${color}`}
+      className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold leading-none tracking-[0.01em] ${color}`}
     >
       {formatStatus(status)}
     </span>
@@ -120,7 +195,7 @@ export function DietBadge({ diet }: { diet: Diet }) {
           : { label: 'Non-Veg', style: 'border-rose-500 bg-rose-100 text-rose-900' };
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${style}`}
+      className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-none ${style}`}
     >
       {label}
     </span>
@@ -143,7 +218,7 @@ export function AllergenToggleGroup({
   }
 
   return (
-    <div className="flex flex-wrap gap-2.5">
+    <div role="group" className="flex flex-wrap gap-2">
       {ALLERGENS.map((item) => {
         const active = selected.includes(item.value);
         return (
@@ -152,10 +227,10 @@ export function AllergenToggleGroup({
             type="button"
             onClick={() => toggle(item.value)}
             aria-pressed={active}
-            className={`min-h-[44px] rounded-full border px-3.5 py-1.5 text-sm font-medium transition md:min-h-0 ${
+            className={`min-h-[42px] rounded-full border px-3 py-1.5 text-[13px] font-medium leading-none transition-colors duration-150 md:min-h-[34px] ${
               active
                 ? 'border-royal bg-royal text-cream shadow-sm'
-                : 'border-plum/20 bg-surface text-plum/85 hover:border-lavender hover:bg-lavender/10'
+                : 'border-plum/18 bg-surface text-plum/85 hover:border-lavender hover:bg-lavender/10'
             }`}
           >
             {item.label}

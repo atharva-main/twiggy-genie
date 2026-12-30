@@ -10,7 +10,9 @@ import {
   X,
 } from 'lucide-react';
 import type { CartView, OrderPreview } from '../types';
+import { getDishImage, resolveImageUrl } from '../dishImages';
 import { formatINR, VegIndicator } from './Badges';
+import { LazyPicture } from './LazyPicture';
 import { OrderPreviewPanel } from './OrderPreviewPanel';
 
 interface CartDrawerProps {
@@ -137,6 +139,7 @@ export function CartDrawer({
   const activePreview = open ? preview : cachedPreview;
   const hasItems = Boolean(cart && cart.items.length > 0);
   const closed = Boolean(cart?.restaurant && !cart.restaurant.is_open);
+  const headerCover = resolveImageUrl(cart?.restaurant?.image_key);
 
   const sheetAnimClass = closing
     ? dragDismissed
@@ -179,19 +182,33 @@ export function CartDrawer({
         style={sheetStyle}
         className={`relative z-10 flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-surface shadow-2xl md:h-full md:max-h-none md:max-w-md md:rounded-none ${sheetAnimClass}`}
       >
-        {/* Unified plum header + drag handle (grab & slide down to close on mobile) */}
+        {/* Unified plum header + subtle restaurant cover slice + drag handle */}
         <div
           onPointerDown={handleHeaderPointerDown}
           onPointerMove={handleHeaderPointerMove}
           onPointerUp={handleHeaderPointerEnd}
           onPointerCancel={handleHeaderPointerEnd}
-          className="cursor-grab touch-none select-none rounded-t-3xl bg-plum px-4 pb-3 pt-2.5 text-cream active:cursor-grabbing md:cursor-auto md:touch-auto md:select-auto md:rounded-none md:px-6 md:py-5"
+          className="relative cursor-grab touch-none select-none overflow-hidden rounded-t-3xl border-b border-gold/30 bg-plum px-4 pb-3 pt-2.5 text-cream active:cursor-grabbing md:cursor-auto md:touch-auto md:select-auto md:rounded-none md:px-6 md:py-5"
         >
-          <div aria-hidden="true" className="mb-2.5 flex justify-center md:hidden">
+          {headerCover && (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-40">
+              <LazyPicture
+                basePath={headerCover}
+                alt=""
+                width={320}
+                height={180}
+                eager
+                className="h-full w-full object-cover opacity-55"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-plum via-plum/80 to-plum/25" />
+            </div>
+          )}
+
+          <div aria-hidden="true" className="relative z-10 mb-2.5 flex justify-center md:hidden">
             <span className="h-1 w-10 rounded-full bg-white/30" />
           </div>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="relative z-10 flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2.5 md:gap-3">
               {activePreview ? (
                 <ShieldCheck className="h-4 w-4 shrink-0 text-gold md:h-5 md:w-5" />
@@ -227,7 +244,7 @@ export function CartDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close cart"
-              className="hidden shrink-0 items-center justify-center rounded-lg p-1.5 text-cream/80 hover:bg-white/10 hover:text-cream md:flex"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-cream/80 transition-colors hover:bg-white/10 hover:text-cream md:flex"
             >
               <X className="h-5 w-5" />
             </button>
@@ -250,11 +267,13 @@ export function CartDrawer({
         <div className="flex-1 overflow-y-auto px-4 py-3 md:px-6 md:py-5">
           {!hasItems || !cart ? (
             <div className="flex h-full flex-col items-center justify-center py-8 text-center md:py-0">
-              <ShoppingBag className="h-10 w-10 text-lavender/60 md:h-12 md:w-12" />
-              <p className="mt-3 text-sm font-semibold text-plum md:mt-4 md:text-base">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-lavender/12 ring-1 ring-lavender/25 md:h-16 md:w-16">
+                <ShoppingBag className="h-7 w-7 text-royal/70 md:h-8 md:w-8" />
+              </div>
+              <p className="mt-3.5 text-sm font-bold text-plum md:mt-4 md:text-base">
                 Your cart is empty
               </p>
-              <p className="mt-1 text-xs text-plum/65 md:text-sm">
+              <p className="mt-1 max-w-[220px] text-xs text-plum/65 md:text-sm">
                 Pick dishes from a restaurant menu to get started.
               </p>
             </div>
@@ -270,7 +289,7 @@ export function CartDrawer({
               )}
 
               {cart.requires_high_value_reconfirm && (
-                <div className="flex items-start gap-2 rounded-xl border border-gold bg-gold/25 px-3 py-2 text-xs font-medium text-plum md:gap-2.5 md:px-4 md:py-3 md:text-sm">
+                <div className="flex items-start gap-2 rounded-xl border border-gold/75 bg-gold/18 px-3 py-2 text-xs font-medium text-plum md:gap-2.5 md:px-4 md:py-3 md:text-sm">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-plum md:h-4 md:w-4" />
                   <span>
                     Total exceeds {formatINR(2000)}. Explicit re-confirmation will be required at
@@ -280,65 +299,87 @@ export function CartDrawer({
               )}
 
               <ul className="divide-y divide-plum/10">
-                {cart.items.map((item) => (
-                  <li key={item.dish_id} className="py-2.5 md:py-4">
-                    <div className="flex items-start justify-between gap-2.5 md:gap-3">
-                      <div className="flex min-w-0 items-start gap-2 md:gap-2.5">
-                        <div className="mt-0.5 md:mt-1">
+                {cart.items.map((item) => {
+                  const thumb =
+                    resolveImageUrl(item.image_key) ?? getDishImage(item.dish_id, item.dish_name);
+                  return (
+                    <li key={item.dish_id} className="flex gap-3 py-3 md:gap-3.5 md:py-4">
+                      {/* Dish thumbnail with corner veg indicator */}
+                      <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-plum/14 bg-cream-dark shadow-xs md:h-16 md:w-16">
+                        {thumb ? (
+                          <LazyPicture
+                            basePath={thumb}
+                            alt={item.dish_name}
+                            width={180}
+                            height={180}
+                            eager
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center">
+                            <ShoppingBag className="h-4 w-4 text-plum/30" />
+                          </div>
+                        )}
+                        <span className="absolute bottom-1 left-1 flex items-center justify-center rounded-[4px] leading-none shadow-sm ring-1 ring-plum/15">
                           <VegIndicator type={item.veg_type} />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold leading-snug text-plum md:text-base md:leading-normal">
-                            {item.dish_name}
-                          </p>
-                          <p className="text-xs text-plum/65 md:text-sm">
-                            {formatINR(item.unit_price_inr)} each
-                            {item.jain_friendly ? ' • Jain' : ''}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="shrink-0 text-sm font-bold text-plum md:text-base">
-                        {formatINR(item.line_total_inr)}
-                      </span>
-                    </div>
-
-                    <div className="mt-2 flex items-center justify-between md:mt-3">
-                      <div className="inline-flex items-center gap-0.5 rounded-lg border border-plum/20 bg-cream/60 p-0.5 md:gap-1.5 md:rounded-xl md:p-1">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => onUpdateItem(item.dish_id, item.quantity - 1)}
-                          aria-label={`Decrease ${item.dish_name}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-cream-dark disabled:opacity-50 md:h-7 md:w-7 md:rounded-lg"
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </button>
-                        <span className="min-w-6 text-center text-xs font-bold text-plum md:text-sm">
-                          {item.quantity}
                         </span>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => onUpdateItem(item.dish_id, item.quantity + 1)}
-                          aria-label={`Increase ${item.dish_name}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-cream-dark disabled:opacity-50 md:h-7 md:w-7 md:rounded-lg"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => onRemoveItem(item.dish_id)}
-                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-rose-800 hover:bg-rose-50 disabled:opacity-50 md:min-h-0 md:gap-1.5 md:px-2.5 md:py-1.5 md:text-sm"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Remove
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                      <div className="flex min-w-0 flex-1 flex-col justify-between">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold leading-snug text-plum md:text-[15px]">
+                              {item.dish_name}
+                            </p>
+                            <p className="mt-0.5 text-xs tabular-nums text-plum/65">
+                              {formatINR(item.unit_price_inr)} each
+                              {item.jain_friendly ? ' • Jain' : ''}
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-sm font-bold tabular-nums text-plum md:text-[15px]">
+                            {formatINR(item.line_total_inr)}
+                          </span>
+                        </div>
+
+                        <div className="mt-2 flex items-center justify-between">
+                          <div className="inline-flex items-center gap-0.5 rounded-lg border border-plum/18 bg-cream/65 p-0.5 md:gap-1 md:rounded-xl">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => onUpdateItem(item.dish_id, item.quantity - 1)}
+                              aria-label={`Decrease ${item.dish_name}`}
+                              className="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-cream-dark disabled:opacity-50 md:rounded-lg"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="min-w-6 text-center text-xs font-bold tabular-nums text-plum md:text-sm">
+                              {item.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => onUpdateItem(item.dish_id, item.quantity + 1)}
+                              aria-label={`Increase ${item.dish_name}`}
+                              className="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-cream-dark disabled:opacity-50 md:rounded-lg"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => onRemoveItem(item.dish_id)}
+                            className="inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-rose-800 transition-colors hover:bg-rose-50 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
 
               <div className="flex justify-end">
@@ -358,7 +399,7 @@ export function CartDrawer({
         {/* Footer totals */}
         {hasItems && cart && (
           <div className="border-t border-plum/15 bg-cream/60 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 md:px-6 md:py-5">
-            <div className="space-y-1.5 text-xs text-plum/80 md:space-y-2 md:text-sm">
+            <div className="space-y-1.5 text-xs tabular-nums text-plum/80 md:space-y-2 md:text-sm">
               <div className="flex justify-between">
                 <span>Subtotal</span>
                 <span className="font-medium text-plum">{formatINR(cart.subtotal_inr)}</span>
@@ -391,7 +432,7 @@ export function CartDrawer({
               type="button"
               disabled={busy || previewing || closed}
               onClick={onPreviewOrder}
-              className="mt-3 min-h-[42px] w-full rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-cream shadow-md shadow-royal/20 transition hover:bg-plum disabled:cursor-not-allowed disabled:opacity-55 md:mt-4 md:min-h-0 md:px-5 md:py-3 md:text-base"
+              className="mt-3 min-h-[42px] w-full rounded-xl bg-royal px-4 py-2.5 text-sm font-semibold text-cream shadow-md shadow-royal/20 transition-colors hover:bg-plum active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 md:mt-4 md:min-h-0 md:px-5 md:py-3 md:text-base"
             >
               {previewing ? 'Preparing review...' : 'Review Order'}
             </button>

@@ -29,7 +29,9 @@ import type {
   User,
 } from '../types';
 import { formatAllergen } from './Badges';
+import { getDishImage } from '../dishImages';
 import { ChatHistoryPopover } from './ChatHistoryPopover';
+import { LazyPicture } from './LazyPicture';
 import { ToolCallTrace } from './ToolCallTrace';
 
 interface ChatPageProps {
@@ -399,9 +401,13 @@ function TaskTimeline({
   const timersRef = useRef<number[]>([]);
 
   useEffect(() => {
+    const timers = timersRef.current;
+    const scheduled = scheduledRef.current;
     return () => {
-      timersRef.current.forEach((id) => window.clearTimeout(id));
-      timersRef.current = [];
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.length = 0;
+      // Clear scheduled keys so React StrictMode dev remounts re-schedule cleanly.
+      scheduled.clear();
     };
   }, []);
 
@@ -441,18 +447,16 @@ function TaskTimeline({
       {plan?.goal && (
         <div className="mb-1.5 text-xs font-semibold text-plum/60 md:mb-2">{plan.goal}</div>
       )}
-      <ol className="flex flex-col">
+      <ol className="isolate flex flex-col">
         {rawSteps.map((step, idx) => {
           const isLast = idx === rawSteps.length - 1;
           const isTerminal =
             step.pendingCount === 0 &&
             (step.status === 'done' || step.status === 'failed' || step.status === 'skipped');
           const isSettled = (settledCounts[step.id] ?? 0) >= step.total;
-          const effectiveStatus: PlanStepStatus =
-            isLiveTurn && isTerminal && !isSettled ? 'in_progress' : step.status;
-          const showAsActive =
-            effectiveStatus === 'in_progress' &&
-            (isStreaming || (isLiveTurn && isTerminal && !isSettled));
+          const waitForCascade = isStreaming && isLiveTurn && isTerminal && !isSettled;
+          const effectiveStatus: PlanStepStatus = waitForCascade ? 'in_progress' : step.status;
+          const showAsActive = effectiveStatus === 'in_progress' && (isStreaming || waitForCascade);
           const hasMixedResult = effectiveStatus === 'done' && step.failedCount > 0;
           const statusLabel = statusLabelForStep(
             { ...step, status: effectiveStatus },
@@ -500,7 +504,7 @@ function TaskTimeline({
 
                   {step.total > 1 && (
                     <span
-                      className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                      className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums ${
                         showAsActive
                           ? 'bg-lavender/20 text-royal'
                           : effectiveStatus === 'failed'
@@ -515,7 +519,7 @@ function TaskTimeline({
                   )}
 
                   <span
-                    className={`text-[11px] ${
+                    className={`text-[11px] tabular-nums ${
                       showAsActive
                         ? 'text-royal/75'
                         : effectiveStatus === 'failed'
@@ -619,7 +623,9 @@ function ChatErrorCard({
               }`}
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              {secondsLeft > 0 ? `Retry in ${secondsLeft}s` : 'Retry'}
+              <span className="tabular-nums">
+                {secondsLeft > 0 ? `Retry in ${secondsLeft}s` : 'Retry'}
+              </span>
             </button>
           )}
           {showNewChat && (
@@ -1065,7 +1071,7 @@ export function ChatPage({
   return (
     <section
       aria-label="Genie chat"
-      className="relative flex h-full min-h-0 flex-1 flex-col rounded-none border-0 bg-surface shadow-none md:min-h-[360px] md:rounded-2xl md:border md:border-plum/15 md:shadow-md md:shadow-plum/10 lg:min-h-0"
+      className="relative flex h-full min-h-0 flex-1 flex-col rounded-none border-0 bg-surface shadow-none md:min-h-[360px] md:rounded-2xl md:border md:border-plum/12 md:shadow-[var(--shadow-card)] lg:min-h-0"
     >
       {/* Mobile floating chat menu button (belongs to chatbot, below guards strip) */}
       <div className="absolute left-2.5 top-2.5 z-20 md:hidden">
@@ -1081,8 +1087,18 @@ export function ChatPage({
         />
       </div>
 
-      {/* Desktop chat header anchored in brand plum to match LiveCartCard (hidden below 768px) */}
-      <div className="hidden flex-wrap items-center justify-between gap-3 rounded-t-2xl border-b border-gold/35 bg-plum px-5 py-4 text-cream md:flex">
+      {/* Desktop chat header anchored in brand plum with subtle ambient glow (no overflow-hidden so history popover escapes!) */}
+      <div
+        className="relative hidden min-h-[68px] flex-wrap items-center justify-between gap-3 rounded-t-2xl border-b border-gold/30 bg-plum px-5 py-3.5 text-cream md:flex"
+        style={{
+          backgroundImage:
+            'radial-gradient(460px circle at 96% -20%, rgba(154,107,211,0.28), transparent 65%), radial-gradient(320px circle at 4% 120%, rgba(210,180,91,0.14), transparent 60%)',
+        }}
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-gold/45 to-transparent"
+        />
         <div className="flex min-w-0 items-center gap-3">
           <ChatHistoryPopover
             conversations={conversations}
@@ -1117,7 +1133,7 @@ export function ChatPage({
       {/* Scrollable transcript (no scrollbar on empty default view; clears floating menu on mobile) */}
       <div
         ref={scrollContainerRef}
-        className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:px-5 ${
+        className={`isolate min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:px-5 ${
           turns.length === 0
             ? 'no-scrollbar pb-3 pt-12 md:py-4'
             : 'space-y-3 pb-3 pt-[60px] md:space-y-4 md:py-5'
@@ -1125,7 +1141,7 @@ export function ChatPage({
       >
         {turns.length === 0 ? (
           <div className="flex min-h-full flex-col items-center justify-center py-1 text-center md:py-2">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-plum p-2 shadow-md md:h-14 md:w-14 md:p-2.5">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-plum p-2.5 shadow-lg shadow-plum/20 ring-4 ring-lavender/15 md:h-14 md:w-14">
               <img
                 src="/brand/svg/mark-on-dark.svg"
                 alt="Twiggy Genie"
@@ -1134,21 +1150,21 @@ export function ChatPage({
                 className="h-full w-full object-contain"
               />
             </div>
-            <h2 className="mt-2.5 text-base font-bold text-plum md:mt-3 md:text-xl">
+            <h2 className="mt-3.5 text-base font-bold tracking-tight text-plum md:mt-4 md:text-xl">
               What are you craving today?
             </h2>
-            <p className="mt-1 max-w-md text-xs text-plum/70 md:text-sm">
+            <p className="mt-1.5 max-w-md text-xs leading-relaxed text-plum/70 md:text-sm">
               Ask Genie to search menus, compare dishes, edit your cart, and preview your order.
               All diet and allergen rules are enforced server-side.
             </p>
 
-            <div className="mt-3.5 flex flex-wrap justify-center gap-1.5 md:mt-4 md:gap-2">
+            <div className="mt-4 flex flex-wrap justify-center gap-1.5 md:mt-5 md:gap-2">
               {SAMPLE_PROMPTS.map((prompt) => (
                 <button
                   key={prompt}
                   type="button"
                   onClick={() => void submitText(prompt)}
-                  className="min-h-[34px] rounded-full border border-plum/20 bg-cream/60 px-3 py-1.5 text-xs font-medium text-plum transition hover:border-lavender hover:bg-lavender/15 hover:text-royal md:min-h-0 md:px-3.5 md:py-1.5 md:text-sm"
+                  className="min-h-[34px] rounded-full border border-plum/16 bg-surface px-3 py-1.5 text-xs font-medium text-plum shadow-[var(--shadow-card)] transition-all duration-150 hover:-translate-y-px hover:border-royal hover:bg-lavender/12 hover:text-royal md:min-h-0 md:px-3.5 md:text-[13px]"
                 >
                   {prompt}
                 </button>
@@ -1156,28 +1172,44 @@ export function ChatPage({
             </div>
 
             {favorites.some((f) => f.compatible_with_profile && f.restaurant_is_open) && (
-              <div className="mt-4 w-full max-w-lg border-t border-plum/10 pt-3 md:mt-5 md:pt-3.5">
-                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-plum/55 md:mb-2 md:text-xs">
+              <div className="mt-4 w-full max-w-xl border-t border-plum/10 pt-3 md:mt-5 md:pt-3.5">
+                <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-plum/55 md:text-[11px]">
                   Your usuals
                 </p>
-                <div className="flex flex-wrap justify-center gap-1.5 md:gap-2">
+                <div className="flex flex-wrap justify-center gap-2">
                   {favorites
                     .filter((f) => f.compatible_with_profile && f.restaurant_is_open)
                     .slice(0, 3)
-                    .map((fav) => (
-                      <button
-                        key={fav.dish_id}
-                        type="button"
-                        onClick={() =>
-                          void submitText(
-                            `Add my usual ${fav.dish_name} from ${fav.restaurant_name} (${fav.dish_id})`,
-                          )
-                        }
-                        className="min-h-[32px] rounded-full border border-gold/80 bg-gold/20 px-3 py-1 text-xs font-semibold text-plum transition hover:border-royal hover:bg-gold/35 md:min-h-0 md:px-3.5 md:py-1.5"
-                      >
-                        {fav.dish_name} • ₹{fav.price_inr}
-                      </button>
-                    ))}
+                    .map((fav) => {
+                      const favThumb = getDishImage(fav.dish_id, fav.dish_name);
+                      return (
+                        <button
+                          key={fav.dish_id}
+                          type="button"
+                          onClick={() =>
+                            void submitText(
+                              `Add my usual ${fav.dish_name} from ${fav.restaurant_name} (${fav.dish_id})`,
+                            )
+                          }
+                          className="group inline-flex min-h-[36px] items-center gap-2 rounded-full border border-gold/75 bg-gold/18 py-1 pl-1 pr-3.5 text-xs font-semibold text-plum shadow-xs transition-all duration-150 hover:-translate-y-px hover:border-royal hover:bg-gold/30"
+                        >
+                          {favThumb && (
+                            <span className="h-7 w-7 shrink-0 overflow-hidden rounded-full border border-gold/50 bg-cream-dark">
+                              <LazyPicture
+                                basePath={favThumb}
+                                alt=""
+                                width={96}
+                                height={96}
+                                eager
+                                className="h-full w-full object-cover group-hover:scale-110"
+                              />
+                            </span>
+                          )}
+                          <span>{fav.dish_name}</span>
+                          <span className="tabular-nums text-plum/65">• ₹{fav.price_inr}</span>
+                        </button>
+                      );
+                    })}
                 </div>
               </div>
             )}
@@ -1192,28 +1224,24 @@ export function ChatPage({
               </div>
             ) : (
               <div key={turn.id} className="flex justify-start">
-                <div className="max-w-[92%] rounded-2xl rounded-bl-sm border border-lavender/20 bg-lavender/[0.06] px-3 py-2.5 text-sm text-plum shadow-sm md:max-w-[90%] md:px-4 md:py-3.5 md:text-base">
-                  <div className="mb-2 flex items-center gap-1.5 leading-none md:mb-2.5 md:gap-2">
-                    <img
-                      src="/brand/svg/mark-on-light.svg"
-                      alt=""
-                      aria-hidden="true"
-                      width={22}
-                      height={22}
-                      className="block h-5 w-5 shrink-0 -translate-y-[1px] object-contain md:h-[22px] md:w-[22px]"
-                    />
+                <div className="max-w-[92%] rounded-2xl rounded-bl-sm border border-lavender/20 bg-lavender/[0.06] px-3 py-2.5 text-sm text-plum shadow-sm ring-1 ring-lavender/10 md:max-w-[90%] md:px-4 md:py-3.5 md:text-base">
+                  <div className="mb-2 flex items-center gap-2 leading-none md:mb-2.5">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-surface p-0.5 shadow-xs ring-1 ring-plum/10">
+                      <img
+                        src="/brand/svg/mark-on-light.svg"
+                        alt=""
+                        aria-hidden="true"
+                        width={20}
+                        height={20}
+                        className="block h-full w-full object-contain"
+                      />
+                    </span>
                     <span className="text-sm font-bold leading-none text-plum md:text-[15px]">
                       Genie
                     </span>
                     {turn.simulated && (
                       <span className="inline-flex items-center rounded-full bg-gold/35 px-2 py-0.5 text-[11px] font-bold leading-none text-plum">
                         Simulated
-                      </span>
-                    )}
-                    {turn.status === 'streaming' && (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-medium leading-none text-royal">
-                        <span className="text-plum/30">•</span>
-                        <span className="animate-pulse">Thinking…</span>
                       </span>
                     )}
                     {turn.status === 'cancelled' && (
@@ -1236,7 +1264,29 @@ export function ChatPage({
                   {turn.text ? (
                     <FormattedReply text={turn.text} isStreaming={turn.status === 'streaming'} />
                   ) : turn.status === 'streaming' ? (
-                    <span className="inline-block h-4 w-2 animate-pulse rounded bg-royal/60" />
+                    <div
+                      role="status"
+                      aria-label="Genie is thinking"
+                      className="inline-flex items-center gap-2 py-1"
+                    >
+                      <span aria-hidden="true" className="inline-flex items-center gap-1.5">
+                        <span
+                          className="animate-genie-dot h-2 w-2 rounded-full bg-royal"
+                          style={{ animationDelay: '0ms' }}
+                        />
+                        <span
+                          className="animate-genie-dot h-2 w-2 rounded-full bg-lavender"
+                          style={{ animationDelay: '160ms' }}
+                        />
+                        <span
+                          className="animate-genie-dot h-2 w-2 rounded-full bg-gold"
+                          style={{ animationDelay: '320ms' }}
+                        />
+                      </span>
+                      <span className="text-xs font-medium text-plum/60">
+                        {turn.tools.length > 0 ? 'Putting it together…' : 'Thinking…'}
+                      </span>
+                    </div>
                   ) : null}
 
                   {turn.error && (() => {
@@ -1344,7 +1394,7 @@ export function ChatPage({
         className="shrink-0 border-t border-plum/10 bg-plum/[0.03] px-2.5 py-2 md:rounded-b-2xl md:px-4 md:py-3"
       >
         <div
-          className={`flex rounded-2xl border border-plum/15 bg-surface shadow-sm transition-[border-color] focus-within:border-lavender ${
+          className={`flex rounded-2xl border border-plum/16 bg-surface shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-150 focus-within:border-royal focus-within:shadow-[0_0_0_3px_rgba(154,107,211,0.14)] ${
             composerExpanded
               ? 'flex-col gap-1.5 px-3 pb-2 pt-2.5 md:gap-2 md:px-3.5 md:pb-2.5 md:pt-3'
               : 'flex-row items-center gap-1.5 px-2 py-1.5 md:gap-2 md:px-2.5 md:py-1.5'
@@ -1353,6 +1403,9 @@ export function ChatPage({
           <textarea
             ref={textareaRef}
             data-chat-composer="true"
+            data-gramm="false"
+            data-gramm_editor="false"
+            data-enable-grammarly="false"
             rows={1}
             value={input}
             onChange={(e) => {

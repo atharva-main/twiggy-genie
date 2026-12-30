@@ -128,7 +128,7 @@ export function FloatingScrollbar() {
           transform: `translateY(${thumbTop}px)`,
         }}
         className={`pointer-events-auto absolute right-1 w-1.5 cursor-pointer rounded-full bg-royal transition-[opacity,width,background-color] duration-200 hover:w-2 hover:bg-lavender ${
-          scrolling || dragging ? 'opacity-95' : 'opacity-65 hover:opacity-100'
+          scrolling || dragging ? 'opacity-90' : 'opacity-50 hover:opacity-100'
         }`}
       />
     </div>

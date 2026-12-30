@@ -169,7 +169,7 @@ export function ChatHistoryPopover({
             <path
               d="M0 10C4.5 10 7 6.5 9.8 2.6Q12 -0.2 14.2 2.6C17 6.5 19.5 10 24 10"
               fill="none"
-              stroke="rgba(210, 180, 91, 0.38)"
+              stroke="rgba(210, 180, 91, 0.36)"
               strokeWidth="2"
               strokeLinecap="butt"
               strokeLinejoin="round"
@@ -180,8 +180,8 @@ export function ChatHistoryPopover({
             />
           </svg>
 
-          <div className="relative flex max-h-[26rem] flex-col overflow-hidden rounded-2xl bg-surface shadow-[0_18px_45px_-12px_rgba(42,18,54,0.38),0_0_0_1px_rgba(210,180,91,0.38)]">
-            <div className="flex items-center justify-between border-b border-plum/10 bg-plum px-4 py-3 text-cream">
+          <div className="tg-popover-panel relative flex max-h-[26rem] flex-col overflow-hidden rounded-2xl bg-surface">
+            <div className="flex items-center justify-between border-b border-gold/30 bg-plum px-4 py-3 text-cream">
               <span
                 className="animate-popover-item text-sm font-bold"
                 style={{ animationDelay: '35ms' }}
@@ -281,7 +281,7 @@ export function ChatHistoryPopover({
                             </div>
                           </button>
 
-                          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100">
+                          <div className="flex shrink-0 items-center gap-0.5 opacity-75 transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
                             <button
                               type="button"
                               disabled={isBusy}
@@ -340,7 +340,7 @@ export function ChatHistoryPopover({
               aria-describedby="delete-chat-desc"
               className="relative z-10 w-full max-w-md overflow-hidden rounded-3xl border border-plum/15 bg-surface shadow-2xl"
             >
-              <div className="flex items-center justify-between bg-plum px-6 py-4 text-cream">
+              <div className="flex items-center justify-between border-b border-gold/30 bg-plum px-6 py-4 text-cream">
                 <div className="flex items-center gap-2.5">
                   <Trash2 className="h-5 w-5 text-rose-300" />
                   <h2 id="delete-chat-title" className="text-base font-bold">

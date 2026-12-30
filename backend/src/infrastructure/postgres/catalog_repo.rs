@@ -36,8 +36,11 @@ impl CatalogRepository for PgCatalogRepository {
         let start = Instant::now();
         let mut qb: QueryBuilder<Postgres> = QueryBuilder::new(
             "SELECT r.id, r.name, r.city, r.cuisine, r.description, r.lat, r.lng, \
-                    r.rating::float8 AS rating, r.open_hours, r.is_open, r.price_band, \
-                    COALESCE(ROUND(AVG(d.prep_minutes))::int4, 15) AS avg_prep_minutes \
+                    r.rating::float8 AS rating, r.open_hours, r.is_open, r.price_band, r.image_key, \
+                    COALESCE(ROUND(AVG(d.prep_minutes))::int4, 15) AS avg_prep_minutes, \
+                    MIN(d.price)::int4 AS min_price_inr, \
+                    MAX(d.price)::int4 AS max_price_inr, \
+                    ROUND(AVG(d.price))::int4 AS avg_price_inr \
              FROM restaurants r \
              LEFT JOIN dishes d ON d.restaurant_id = r.id AND d.is_available = TRUE \
              WHERE 1 = 1",
@@ -100,8 +103,11 @@ impl CatalogRepository for PgCatalogRepository {
         let start = Instant::now();
         let row = sqlx::query(
             "SELECT r.id, r.name, r.city, r.cuisine, r.description, r.lat, r.lng, \
-                    r.rating::float8 AS rating, r.open_hours, r.is_open, r.price_band, \
-                    COALESCE(ROUND(AVG(d.prep_minutes))::int4, 15) AS avg_prep_minutes \
+                    r.rating::float8 AS rating, r.open_hours, r.is_open, r.price_band, r.image_key, \
+                    COALESCE(ROUND(AVG(d.prep_minutes))::int4, 15) AS avg_prep_minutes, \
+                    MIN(d.price)::int4 AS min_price_inr, \
+                    MAX(d.price)::int4 AS max_price_inr, \
+                    ROUND(AVG(d.price))::int4 AS avg_price_inr \
              FROM restaurants r \
              LEFT JOIN dishes d ON d.restaurant_id = r.id AND d.is_available = TRUE \
              WHERE r.id = $1 \
@@ -127,7 +133,7 @@ impl CatalogRepository for PgCatalogRepository {
         let start = Instant::now();
         let mut qb: QueryBuilder<Postgres> = QueryBuilder::new(
             "SELECT id, restaurant_id, name, veg_type, jain_friendly, spice_level, \
-                    allergens, price, prep_minutes, rating::float8 AS rating, is_available \
+                    allergens, price, prep_minutes, rating::float8 AS rating, is_available, image_key \
              FROM dishes \
              WHERE restaurant_id = ",
         );
@@ -200,7 +206,7 @@ impl CatalogRepository for PgCatalogRepository {
         let start = Instant::now();
         let mut qb: QueryBuilder<Postgres> = QueryBuilder::new(
             "SELECT d.id, d.restaurant_id, d.name, d.veg_type, d.jain_friendly, d.spice_level, \
-                    d.allergens, d.price, d.prep_minutes, d.rating::float8 AS rating, d.is_available, \
+                    d.allergens, d.price, d.prep_minutes, d.rating::float8 AS rating, d.is_available, d.image_key, \
                     r.name AS r_name, r.city AS r_city, r.cuisine AS r_cuisine, \
                     r.is_open AS r_is_open, r.rating::float8 AS r_rating, \
                     r.lat AS r_lat, r.lng AS r_lng \
@@ -314,6 +320,10 @@ fn row_to_restaurant(row: &PgRow) -> Restaurant {
         is_open: row.get("is_open"),
         price_band: row.get("price_band"),
         avg_prep_minutes: row.get("avg_prep_minutes"),
+        min_price_inr: row.get("min_price_inr"),
+        max_price_inr: row.get("max_price_inr"),
+        avg_price_inr: row.get("avg_price_inr"),
+        image_key: row.get("image_key"),
     }
 }
 
@@ -335,6 +345,7 @@ pub(crate) fn row_to_dish(row: &PgRow) -> Result<Dish, DomainError> {
         prep_minutes: row.get("prep_minutes"),
         rating: row.get("rating"),
         is_available: row.get("is_available"),
+        image_key: row.get("image_key"),
     })
 }
 

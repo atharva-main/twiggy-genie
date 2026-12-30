@@ -60,12 +60,12 @@ export function HeaderNav({ activeTab, orderCount, onNavigate }: HeaderNavProps)
     <nav
       ref={navRef}
       aria-label="Primary navigation"
-      className="relative inline-flex shrink-0 items-center gap-0.5 rounded-xl bg-white/10 p-1 text-sm font-semibold lg:ml-2 lg:gap-1"
+      className="relative inline-flex h-10 shrink-0 items-center gap-0.5 rounded-xl bg-white/10 p-1 text-sm font-semibold lg:ml-2 lg:gap-1"
     >
       {/* Animated sliding active pill */}
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute bottom-1 top-1 rounded-lg bg-gold shadow-md shadow-plum/30 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`pointer-events-none absolute bottom-1 top-1 rounded-lg bg-gold shadow-sm transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           pill.ready ? 'opacity-100' : 'opacity-0'
         }`}
         style={{
@@ -86,15 +86,15 @@ export function HeaderNav({ activeTab, orderCount, onNavigate }: HeaderNavProps)
             }}
             onClick={(e) => handleClick(e, item.id)}
             aria-current={active ? 'page' : undefined}
-            className={`relative z-10 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 transition-colors duration-200 active:scale-[0.97] lg:gap-2 lg:px-4 ${
+            className={`relative z-10 inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 transition-colors duration-200 active:scale-[0.97] lg:gap-2 lg:px-3.5 ${
               active ? 'text-plum' : 'text-cream/85 hover:text-cream'
             }`}
           >
-            {item.id === 'browse' && <Store className="h-4 w-4" />}
+            {item.id === 'browse' && <Store className="h-4 w-4 shrink-0" />}
             {item.id === 'genie' && (
-              <GenieChatIcon className={`h-4 w-4 ${active ? 'text-plum' : 'text-gold'}`} />
+              <GenieChatIcon className={`h-4 w-4 shrink-0 ${active ? 'text-plum' : 'text-gold'}`} />
             )}
-            {item.id === 'orders' && <Package className="h-4 w-4" />}
+            {item.id === 'orders' && <Package className="h-4 w-4 shrink-0" />}
             {item.id === 'genie' ? (
               <span className="inline-flex items-center gap-1.5">
                 <span className={!active ? 'genie-gradient-text' : undefined}>
@@ -113,7 +113,7 @@ export function HeaderNav({ activeTab, orderCount, onNavigate }: HeaderNavProps)
             )}
             {item.id === 'orders' && orderCount > 0 && (
               <span
-                className={`rounded-full px-2 py-0.5 text-xs transition-colors duration-200 ${
+                className={`inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-none tabular-nums transition-colors duration-200 ${
                   active ? 'bg-plum text-cream' : 'bg-white/20 text-cream'
                 }`}
               >

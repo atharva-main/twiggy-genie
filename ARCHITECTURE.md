@@ -4,15 +4,15 @@
 
 | Component | Path | Status |
 | --- | --- | --- |
-| Catalog, app & chat DB schema | `scripts/sql/001..006_*.sql` | Built & applied on Neon PG 18 (12 tables, 31 indexes) |
-| Dataset seeder | `scripts/seed_dataset.py` | Built & seeded (120 restaurants, 3,000 dishes) |
+| Catalog, app & chat DB schema | `scripts/sql/001..007_*.sql` | Built & applied on local & Neon PG 18 (12 tables, 31 indexes, `image_key` columns) |
+| Dataset & image seeders | `scripts/seed_dataset.py`, `scripts/process_images.py`, `scripts/seed_image_keys.py` | Built & seeded (120 restaurants, 3,000 dishes, curated `image_key` + hashed AVIF/WebP) |
 | API / MCP contract & routes | `docs/contract.md`, `docs/routes.md` | Up to date |
 | Commerce API (Rust) | `backend/src/` | Built & tested (34 HTTP/MCP routes) |
 | Observability (`/metrics`) | `backend/src/infrastructure/metrics.rs` | Built (Prometheus + structured logs) |
 | API, MCP, chat, eval & load tests | `tests/api/`, `tests/evals/`, `tests/load/` | Built & verified (`23/25` M6 eval, `0` safety violations) |
 | MCP Server (`/mcp`) | `backend/src/api/mcp/` | Built & verified live (16 tools, stateless Streamable HTTP JSON-RPC 2.0) |
 | Genie Chat Backend (`/api/chat*`) | `backend/src/application/chat_service.rs`, `backend/src/infrastructure/llm.rs`, `backend/src/api/routes/chat.rs` | Built & verified (SSE planning, auto-title, cancel, multi-provider failover) |
-| Genie Web App | `frontend/` | Built (React + Tailwind v4 + TS: Browse, Genie SSE + Voice + Live Cart, Orders SSE push, location presets) |
+| Genie Web App | `frontend/` | Built (React + Tailwind v4 + TS: layered Home/Menu cards, Explore toolbar, FLIP filter animations, morphing optimistic cart stepper, side-drawer Profile/Cart, Genie SSE + Voice + Live Cart, Orders SSE push) |
 
 ## Backend Layers (`backend/src/`)
 
@@ -62,6 +62,8 @@ erDiagram
 - **Verbatim restaurant `description`:** preserves the 8 prompt-injected descriptions as untrusted data.
 - **DB defense-in-depth:** `CHECK` constraints enforce `jain_friendly -> veg`, `total_inr = subtotal + fee + tax`, `total_inr <= 2000 OR high_value_confirmed`, and `UNIQUE (confirmation_id)`.
 - **Order concurrency:** `place_order` locks confirmation & cart rows `FOR UPDATE`, validates snapshot hash, consumes `used_at`, inserts order/items/event, and clears cart in one transaction.
+- **Image keys & real price stats:** additive nullable `image_key` on `restaurants`, `dishes`, `CartRestaurantInfo`, and `CartItemDetail` (logical keys such as `dishes/street-food/vada-pav-5`, never blobs or full URLs); `search_restaurants` / `get_restaurant` also compute `min_price_inr`, `max_price_inr`, and `avg_price_inr` from the existing `LEFT JOIN dishes` (`price_band` preserved for contract compatibility).
+- **Content-hashed static assets:** `scripts/process_images.py` outputs 8-char SHA-256 hashed AVIF/WebP pairs (`frontend/public/images/`) and maps logical keys in `frontend/src/dishImages.ts` (`VITE_IMAGE_BASE_URL` for R2/CDN in prod, zero image bytes served by Rust). Raw source photos under `assets/dish-images/` are gitignored.
 - **Chat trace safety:** persisted assistant error rows are shown in history on reload but excluded when replaying context to the LLM.
 
 ## Measured Note (Baseline)

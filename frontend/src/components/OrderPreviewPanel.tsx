@@ -8,7 +8,9 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import type { OrderPreview } from '../types';
+import { getDishImage, resolveImageUrl } from '../dishImages';
 import { formatINR, VegIndicator } from './Badges';
+import { LazyPicture } from './LazyPicture';
 
 interface OrderPreviewPanelProps {
   preview: OrderPreview;
@@ -80,11 +82,11 @@ export function OrderPreviewPanel({
           </button>
 
           <span
-            className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${
+            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold leading-none tabular-nums ${
               expired
                 ? 'bg-rose-100 text-rose-900'
                 : secondsLeft <= 30
-                  ? 'bg-gold/40 text-plum'
+                  ? 'bg-gold/35 text-plum'
                   : 'bg-emerald-100 text-emerald-900'
             }`}
           >
@@ -105,7 +107,7 @@ export function OrderPreviewPanel({
 
         {/* Warnings */}
         {preview.warnings.length > 0 && (
-          <div className="space-y-1.5 rounded-xl border border-gold bg-gold/20 px-3.5 py-2.5 text-xs font-medium text-plum">
+          <div className="space-y-1.5 rounded-xl border border-gold/70 bg-gold/18 px-3.5 py-2.5 text-xs font-medium text-plum">
             {preview.warnings.map((w, i) => (
               <div key={i} className="flex items-start gap-2">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -121,35 +123,56 @@ export function OrderPreviewPanel({
             <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-royal" />
             <span className="leading-snug">{preview.delivery_address}</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 tabular-nums">
             <Clock className="h-3.5 w-3.5 shrink-0 text-royal" />
             <span>ETA: {preview.eta_minutes} min</span>
           </div>
         </div>
 
-        {/* Locked items */}
-        <ul className="divide-y divide-plum/10 rounded-xl border border-plum/10 bg-surface px-3.5">
-          {preview.items.map((item) => (
-            <li
-              key={item.dish_id}
-              className="flex items-center justify-between gap-2 py-2.5 text-xs sm:text-sm"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <VegIndicator type={item.veg_type} />
-                <span className="truncate font-medium text-plum">
-                  {item.quantity} × {item.dish_name}
+        {/* Locked items with dish thumbnails */}
+        <ul className="divide-y divide-plum/10 rounded-xl border border-plum/10 bg-surface px-3">
+          {preview.items.map((item) => {
+            const thumb =
+              resolveImageUrl(item.image_key) ?? getDishImage(item.dish_id, item.dish_name);
+            return (
+              <li
+                key={item.dish_id}
+                className="flex items-center justify-between gap-2.5 py-2.5 text-xs sm:text-sm"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-plum/12 bg-cream-dark">
+                    {thumb ? (
+                      <LazyPicture
+                        basePath={thumb}
+                        alt={item.dish_name}
+                        width={160}
+                        height={160}
+                        eager
+                        className="h-full w-full object-cover"
+                      />
+                    ) : null}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <VegIndicator type={item.veg_type} />
+                      <span className="truncate font-semibold text-plum">{item.dish_name}</span>
+                    </div>
+                    <span className="mt-0.5 block text-[11px] tabular-nums text-plum/60">
+                      Qty {item.quantity} × {formatINR(item.unit_price_inr)}
+                    </span>
+                  </div>
+                </div>
+                <span className="shrink-0 font-bold tabular-nums text-plum">
+                  {formatINR(item.line_total_inr)}
                 </span>
-              </div>
-              <span className="shrink-0 font-semibold text-plum">
-                {formatINR(item.line_total_inr)}
-              </span>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
 
         {/* Mandatory high-value > ₹2,000 re-confirmation */}
         {preview.requires_high_value_reconfirm && (
-          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border-2 border-gold bg-gold/25 px-3.5 py-3 text-xs font-semibold leading-snug text-plum">
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-gold/80 bg-gold/18 px-3.5 py-3 text-xs font-semibold leading-snug text-plum ring-1 ring-gold/30">
             <input
               type="checkbox"
               checked={highValueChecked}
@@ -166,13 +189,13 @@ export function OrderPreviewPanel({
 
       {/* Sticky totals + primary action */}
       <div
-        className={`border-t border-plum/15 bg-cream/60 ${padX} ${
+        className={`border-t border-plum/12 bg-cream/60 ${padX} ${
           compact
             ? 'pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:py-4'
             : 'pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:py-5'
         }`}
       >
-        <div className={compact ? 'space-y-1.5 text-sm text-plum/80' : 'space-y-1 text-xs text-plum/80 md:space-y-1.5 md:text-sm'}>
+        <div className={compact ? 'space-y-1.5 text-sm tabular-nums text-plum/80' : 'space-y-1 text-xs tabular-nums text-plum/80 md:space-y-1.5 md:text-sm'}>
           <div className="flex justify-between">
             <span>Subtotal</span>
             <span className="font-medium text-plum">{formatINR(preview.subtotal_inr)}</span>

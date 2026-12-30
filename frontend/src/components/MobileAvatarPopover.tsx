@@ -138,7 +138,7 @@ export function MobileAvatarPopover({
             <path
               d="M0 10C4.5 10 7 6.5 9.8 2.6Q12 -0.2 14.2 2.6C17 6.5 19.5 10 24 10"
               fill="none"
-              stroke="rgba(210, 180, 91, 0.38)"
+              stroke="rgba(210, 180, 91, 0.36)"
               strokeWidth="2"
               strokeLinecap="butt"
               strokeLinejoin="round"
@@ -149,8 +149,8 @@ export function MobileAvatarPopover({
             />
           </svg>
 
-          <div className="relative overflow-hidden rounded-2xl bg-surface text-plum shadow-[0_18px_45px_-12px_rgba(42,18,54,0.42),0_0_0_1px_rgba(210,180,91,0.38)]">
-            <div className="border-b border-gold/35 bg-plum px-4 py-3 text-cream">
+          <div className="tg-popover-panel relative overflow-hidden rounded-2xl bg-surface text-plum">
+            <div className="border-b border-gold/30 bg-plum px-4 py-3 text-cream">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-bold text-cream">
@@ -185,7 +185,7 @@ export function MobileAvatarPopover({
                 {user.default_budget !== null && (
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-plum/60">Budget</span>
-                    <span className="font-semibold text-plum">
+                    <span className="font-semibold tabular-nums text-plum">
                       {formatINR(user.default_budget)}
                     </span>
                   </div>

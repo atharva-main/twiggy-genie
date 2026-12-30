@@ -119,6 +119,10 @@ export interface RestaurantSummary {
   open_hours: string;
   is_open: boolean;
   price_band: number;
+  min_price_inr?: number | null;
+  max_price_inr?: number | null;
+  avg_price_inr?: number | null;
+  image_key?: string | null;
   distance_km: number | null;
   eta_minutes: number | null;
 }
@@ -149,6 +153,7 @@ export interface MenuDish {
   prep_minutes: number;
   rating: number;
   is_available: boolean;
+  image_key?: string | null;
   compatible_with_profile: boolean;
   blocked_reasons: string[];
 }
@@ -174,6 +179,7 @@ export interface CartRestaurantInfo {
   is_open: boolean;
   lat: number;
   lng: number;
+  image_key?: string | null;
 }
 
 export interface CartItemDetail {
@@ -188,6 +194,7 @@ export interface CartItemDetail {
   line_total_inr: number;
   prep_minutes: number;
   is_available: boolean;
+  image_key?: string | null;
 }
 
 export interface CartView {
